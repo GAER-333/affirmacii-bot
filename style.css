@@ -480,7 +480,29 @@ html.br-open, html.br-open body { overflow:hidden; }
   font:800 1.05rem 'Manrope', sans-serif; display:flex; align-items:center; justify-content:center; gap:8px;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 14px rgba(0,0,0,.2);
 }
-.br-go { width:100%; height:58px; margin-top:14px; }
+.br-go { width:100%; height:58px; margin-top:4px; }
+/* Подсказка над кнопкой «Начать»: надпись «пишется», стрелка рисуется и слегка покачивается */
+.br-cta {
+  display:flex; align-items:flex-end; justify-content:center; gap:4px; margin-top:8px;
+  color:var(--br-sub); font-family:'Caveat', 'Segoe Script', cursive; font-weight:700; font-size:1.6rem; line-height:1;
+  text-shadow:var(--br-sub-shadow);
+}
+.br-cta-text { white-space:nowrap; padding-bottom:22px; clip-path: inset(0 100% 0 0); }
+.br-screen.is-ready .br-sunbox { width:min(300px, 74vw, 25vh); }
+.br-arrow { width:42px; height:48px; flex:none; fill:none; stroke:currentColor; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; overflow:visible; }
+.br-arrow path { stroke-dasharray:100; stroke-dashoffset:100; }
+.br-screen.is-ready .br-cta-text { animation: br-write 1.4s .5s steps(24, end) forwards; }
+.br-screen.is-ready .br-arrow-line { animation: br-draw .9s 1.9s ease-out forwards; }
+.br-screen.is-ready .br-arrow-head { animation: br-draw .3s 2.7s ease-out forwards; }
+.br-screen.is-ready .br-arrow { animation: br-bob 1.6s 3.2s ease-in-out infinite; }
+@keyframes br-write { to { clip-path: inset(0 0 0 0); } }
+@keyframes br-draw { to { stroke-dashoffset:0; } }
+@keyframes br-bob { 50% { transform: translate(2px, 5px); } }
+@media (prefers-reduced-motion: reduce) {
+  .br-cta-text { clip-path:none; }
+  .br-arrow path { stroke-dashoffset:0; }
+  .br-screen.is-ready .br-cta-text, .br-screen.is-ready .br-arrow, .br-screen.is-ready .br-arrow path { animation:none; }
+}
 .br-go svg, .br-play svg { width:16px; height:16px; fill:currentColor; }
 .br-go:active, .br-play:active, .br-side:active { transform:scale(.96); }
 
@@ -510,5 +532,9 @@ html.br-open, html.br-open body { overflow:hidden; }
   .br-screen.is-ready .br-hint { min-height:0; }
   .br-subs { font-size:1.45rem; min-height:4.6em; margin:2px 0 6px; }
   .br-warn { padding:10px 14px; font-size:.8rem; }
-  .br-go { height:52px; margin-top:10px; }
+  .br-go { height:52px; margin-top:2px; }
+  .br-cta { font-size:1.35rem; margin-top:6px; }
+  .br-cta-text { padding-bottom:18px; }
+  .br-arrow { width:36px; height:40px; }
+  .br-screen.is-ready .br-sunbox { width:min(300px, 74vw, 20vh); }
 }

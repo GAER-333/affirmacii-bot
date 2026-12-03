@@ -1879,7 +1879,8 @@
       }
     } catch (e) {}
   }
-  if (media) {
+  function bindMedia() {
+    if (!media) return;
     try {
       media.setActionHandler('play', function () { if (state.mode !== 'playing') togglePlay(); });
       media.setActionHandler('pause', userPause);
@@ -1887,6 +1888,11 @@
       media.setActionHandler('previoustrack', function () { step(-1); });
     } catch (e) {}
   }
+  bindMedia();
+  // Экран дыхания на время практики ставит свои кнопки на экран блокировки, а при закрытии возвращает эти
+  window.AffirmApp.media = media;
+  window.AffirmApp.restoreMedia = bindMedia;
+  window.AffirmApp.isSystemPause = function () { return document.hidden && Date.now() - hiddenAt < 2000; };
 
   // Когда пользователь возвращается в приложение — «будим» звук, если система его приостановила,
   // и подтягиваем экран к тому, что сейчас звучит

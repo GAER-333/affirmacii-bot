@@ -45,13 +45,26 @@
   }
 
   // --- Экран блокировки: название и кнопки плеера ---
+  // Только на iPhone, как и у аффирмаций: на Android в Telegram системные команды мешают.
+  // Кнопки «вперёд/назад» на экране блокировки листают раунды, а не фразы аффирмаций.
   function setupMediaSession() {
-    if (!('mediaSession' in navigator)) return;
+    var media = window.AffirmApp && window.AffirmApp.media;
+    if (!media) return;
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Дыхательная практика', artist: 'Аффирмации' });
-      navigator.mediaSession.setActionHandler('play', function () { play(); });
-      navigator.mediaSession.setActionHandler('pause', function () { pause(); });
+      media.metadata = new MediaMetadata({ title: 'Дыхательная практика', artist: 'Аффирмации' });
+      media.setActionHandler('play', function () { play(); });
+      media.setActionHandler('pause', function () {
+        // iPhone сам присылает «паузу», когда приложение сворачивают, — её пропускаем, практика идёт дальше
+        if (window.AffirmApp.isSystemPause && window.AffirmApp.isSystemPause()) return;
+        pause();
+      });
+      media.setActionHandler('previoustrack', function () { els.prev.click(); });
+      media.setActionHandler('nexttrack', function () { if (!els.next.disabled) els.next.click(); });
     } catch (e) {}
+  }
+  function setMediaState() {
+    var media = window.AffirmApp && window.AffirmApp.media;
+    try { if (media) media.playbackState = mode === 'playing' ? 'playing' : 'paused'; } catch (e) {}
   }
 
   // Пока идёт практика, экран не гаснет сам (если телефон это умеет)
@@ -87,6 +100,7 @@
     els.playIcon.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
     els.playLabel.textContent = playing ? 'Пауза' : (m === 'done' ? 'Ещё раз' : 'Продолжить');
     if (m === 'done') keepAwake(false);
+    setMediaState();
     draw();
   }
 
@@ -139,6 +153,8 @@
   }
   function close() {
     pause();
+    // Экран блокировки снова управляет аффирмациями
+    if (window.AffirmApp && window.AffirmApp.restoreMedia) window.AffirmApp.restoreMedia();
     screen.hidden = true;
     document.documentElement.classList.remove('br-open');
     if (tg && tg.BackButton) { try { tg.BackButton.offClick(onBack); tg.BackButton.hide(); } catch (e) {} }

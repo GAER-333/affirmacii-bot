@@ -6,7 +6,7 @@
 <title>Аффирмации</title>
 <!-- SDK Telegram Mini Apps: даёт доступ к window.Telegram.WebApp (тема, облачное хранилище, вибро и т.д.) -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Caveat:wght@500;700&display=swap">
 <!-- Tone.js — проигрывает фоновую музыку (и генерирует запасную, если файла с музыкой нет) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 <link rel="stylesheet" href="style.css">
@@ -159,7 +159,12 @@
     <span class="br-top-gap"></span>
   </div>
 
-  <div class="br-dots" id="breathDots" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i></div>
+  <!-- Три раунда: полоски заполняются цветом по ходу раунда -->
+  <div class="br-dots" id="breathDots" aria-hidden="true">
+    <div class="br-dot"><i><b></b></i><span>Раунд 1</span></div>
+    <div class="br-dot"><i><b></b></i><span>Раунд 2</span></div>
+    <div class="br-dot"><i><b></b></i><span>Раунд 3</span></div>
+  </div>
   <div class="br-round" id="breathRound">&nbsp;</div>
 
   <div class="br-sunbox" aria-hidden="true">
@@ -173,6 +178,9 @@
 
   <div class="br-phase" id="breathPhase">Холотропное дыхание</div>
   <div class="br-hint" id="breathHint">13 минут · 3 раунда · задержки 30 с, 1 мин, 1,5 мин</div>
+
+  <!-- Субтитры: слова диктора, после фразы их «сдувает» -->
+  <div class="br-subs" id="breathSubs" aria-live="polite"></div>
 
   <!-- До старта: предупреждение и кнопка -->
   <div class="br-start" id="breathStart">

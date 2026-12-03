@@ -11,7 +11,8 @@
 
   var tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
   var els = {
-    close: $('breathClose'), dots: $('breathDots').querySelectorAll('b'), round: $('breathRound'),
+    close: $('breathClose'), dots: $('breathDots').querySelectorAll('.br-dot'), round: $('breathRound'),
+    subs: $('breathSubs'),
     sun: $('breathSun'), ring: $('breathRing'), ringFill: $('breathRingFill'),
     phase: $('breathPhase'), hint: $('breathHint'),
     start: $('breathStart'), go: $('breathGo'),
@@ -171,57 +172,102 @@
     var t = pendingSeek !== null ? pendingSeek : (audio ? audio.currentTime : 0);
     var p = phaseAt(t), k = (t - p.t) / Math.max(0.01, p.end - p.t);
     var scale = 0.6, ring = null;
-    var roundLabel = p.round ? 'Раунд ' + p.round + ' из ' + ROUNDS : '';
 
     if (mode === 'ready') {
       scale = 0.58 + 0.03 * Math.sin(performance.now() / 1300);
       setText('Холотропное дыхание', '13 минут · 3 раунда · задержки 30 с, 1 мин, 1,5 мин', 'small', '');
     } else if (p.type === 'intro') {
       scale = 0.6 + 0.04 * Math.sin(t * 0.8);
-      setText('Настройтесь', 'Сядьте или лягте поудобнее, закройте глаза', 'small', 'Вступление');
+      setText('Настройтесь', '', 'small', 'Вступление');
     } else if (p.type === 'round') {
       scale = 0.55 + 0.04 * Math.sin(t * 0.8);
-      setText('Раунд ' + p.round, 'Приготовьтесь: 30 глубоких вдохов', '', roundLabel);
+      setText('Раунд ' + p.round, '30 глубоких вдохов', '', 'Приготовьтесь');
     } else if (p.type === 'inhale') {
       scale = 0.55 + 0.45 * ease(k);
-      setText(p.last ? 'Последний вдох' : 'Вдох', p.last ? 'Самый глубокий' : 'Глубоко — в живот, в грудь', p.last ? 'small' : '',
-        roundLabel + ' · вдох ' + p.breath + ' из ' + TL.breaths);
+      setText(p.last ? 'Последний вдох' : 'Вдох', '', p.last ? 'small' : '', 'Вдох ' + p.breath + ' из ' + TL.breaths);
     } else if (p.type === 'exhale') {
       scale = 1 - 0.45 * ease(p.last ? (t - p.t) / 2 : k);
-      setText(p.last ? 'Полный выдох' : 'Выдох', p.last ? 'И задержите дыхание' : 'Свободно отпускаем', p.last ? 'small' : '',
-        roundLabel + ' · вдох ' + p.breath + ' из ' + TL.breaths);
+      setText(p.last ? 'Полный выдох' : 'Выдох', '', p.last ? 'small' : '', 'Вдох ' + p.breath + ' из ' + TL.breaths);
     } else if (p.type === 'hold') {
       scale = 0.42 * (1 + 0.05 * beat(t - p.t));
       ring = k;
-      setText(mmss(t - p.t), 'из ' + mmss(p.hold) + ' · не дышите, слушайте сердце', 'timer', roundLabel + ' · задержка');
+      setText(mmss(t - p.t), 'из ' + mmss(p.hold), 'timer', 'Задержка на выдохе');
     } else if (p.type === 'recover') {
       if (t < p.holdFrom) {
         scale = 0.42 + 0.58 * ease((t - p.t) / Math.max(0.5, p.holdFrom - p.t));
-        setText('Глубокий вдох', 'И задержите дыхание на 15 секунд', 'small', roundLabel);
+        setText('Глубокий вдох', '', 'small', 'Задержка на вдохе');
       } else {
         scale = 1 + 0.02 * beat(t - p.holdFrom);
         ring = (t - p.holdFrom) / Math.max(0.5, p.end - p.holdFrom);
-        setText(mmss(t - p.holdFrom), 'из 0:15 · держите воздух', 'timer', roundLabel + ' · задержка на вдохе');
+        setText(mmss(t - p.holdFrom), 'из 0:15', 'timer', 'Задержка на вдохе');
       }
     } else if (p.type === 'rest') {
       scale = 1 - 0.4 * ease(k * 2);
-      setText('Выдох', p.round < ROUNDS ? 'Отпускаем. Скоро следующий раунд' : 'Отпускаем', '', roundLabel);
+      setText('Выдох', '', '', p.round < ROUNDS ? 'Скоро следующий раунд' : 'Отпускаем');
     } else {
       scale = 0.6 + 0.03 * Math.sin(t * 0.6);
-      setText(mode === 'done' ? 'Отличная работа' : 'Практика завершена', 'Дышите спокойно, как обычно. Не вставайте резко', 'small', 'Завершение');
+      setText(mode === 'done' ? 'Отличная работа' : 'Практика завершена', '', 'small', 'Завершение');
     }
 
     els.sun.style.transform = 'scale(' + scale.toFixed(4) + ')';
     els.ring.classList.toggle('on', ring !== null);
     if (ring !== null) els.ringFill.style.strokeDashoffset = (100 - 100 * Math.max(0, Math.min(1, ring))).toFixed(2);
 
-    // Три полоски сверху — сколько пройдено в каждом раунде
+    // Три полоски сверху — сколько пройдено в каждом раунде; текущий раунд подсвечен
     for (var i = 0; i < ROUNDS; i++) {
       var a = TL.rounds[i], b = i + 1 < ROUNDS ? TL.rounds[i + 1] : finishAt;
-      els.dots[i].style.width = (100 * Math.max(0, Math.min(1, (t - a) / (b - a)))).toFixed(1) + '%';
+      var f = mode === 'ready' ? 0 : Math.max(0, Math.min(1, (t - a) / (b - a)));
+      els.dots[i].querySelector('b').style.width = (100 * f).toFixed(1) + '%';
+      els.dots[i].classList.toggle('on', mode !== 'ready' && f > 0 && f < 1);
     }
+    drawSubs(t);
     els.prev.disabled = mode === 'ready';
     els.next.disabled = t >= finishAt;
+  }
+
+  // --- Субтитры: что говорит диктор ---
+  // Фраза висит, пока звучит, и ещё чуть-чуть; потом буквы по очереди «сдувает» вправо-вверх.
+  var SUBS = TL.subs || [], subIdx = -1, subEl = null;
+  function subAt(t) {
+    for (var i = SUBS.length - 1; i >= 0; i--) {
+      if (SUBS[i].t <= t) {
+        var hideAt = Math.min(SUBS[i].end + 1.6, i + 1 < SUBS.length ? SUBS[i + 1].t : 1e9);
+        return t < hideAt ? i : -1;
+      }
+    }
+    return -1;
+  }
+  function blowAway(el) {
+    el.classList.remove('in'); el.classList.add('gone');
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2600);
+  }
+  function showSub(text) {
+    var line = document.createElement('div'), n = 0;
+    var step = Math.min(18, 900 / Math.max(1, text.replace(/ /g, '').length));   // длинная фраза «пишется» не дольше секунды
+    line.className = 'br-line';
+    text.split(' ').forEach(function (word, wi) {
+      if (wi) line.appendChild(document.createTextNode(' '));
+      var w = document.createElement('span'); w.className = 'br-w';
+      for (var c = 0; c < word.length; c++) {
+        var ch = document.createElement('span'); ch.className = 'br-c'; ch.textContent = word[c];
+        // у каждой буквы свой «порыв ветра»: в основном вправо и вверх
+        ch.style.cssText = '--i:' + n + ';--d:' + Math.round(n++ * step) + 'ms;--dx:' + (40 + Math.random() * 90).toFixed(0) + 'px;--dy:' +
+          (-20 - Math.random() * 60).toFixed(0) + 'px;--r:' + (Math.random() * 60 - 15).toFixed(0) + 'deg';
+        w.appendChild(ch);
+      }
+      line.appendChild(w);
+    });
+    els.subs.appendChild(line);
+    void line.offsetWidth;            // чтобы браузер заметил начальное состояние и включил плавность
+    line.classList.add('in');
+    return line;
+  }
+  function drawSubs(t) {
+    var i = mode === 'ready' ? -1 : subAt(t);
+    if (i === subIdx) return;
+    subIdx = i;
+    if (subEl) { blowAway(subEl); subEl = null; }
+    if (i >= 0) subEl = showSub(SUBS[i].text);
   }
 
   function loop() {

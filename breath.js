@@ -18,6 +18,7 @@
     start: $('breathStart'), go: $('breathGo'),
     player: $('breathPlayer'), prev: $('breathPrev'), play: $('breathPlay'), next: $('breathNext'),
     playIcon: $('breathPlayIcon'), playLabel: $('breathPlayLabel'),
+    vibe: $('breathVibe'), goLabel: $('breathGoLabel'), cta: $('breathCtaText'), restart: $('breathRestart'),
   };
   var ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
   var ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
@@ -30,12 +31,78 @@
     try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(kind || 'light'); } catch (e) {}
   }
 
+  // --- Вибрация в такт практике (можно выключить кнопкой справа вверху) ---
+  // Лёгкий толчок на каждом вдохе, двойной — в начале раунда и задержки, тики на отсчёте «пять…один».
+  // Работает, пока экран включён: в свёрнутом приложении телефон вибрацию не даёт.
+  function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function store(key, v) { try { if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, v); } catch (e) {} }
+  var vibeOn = load('breathVibe') !== '0';
+  function showVibe() { els.vibe.setAttribute('aria-pressed', vibeOn ? 'true' : 'false'); }
+  showVibe();
+  els.vibe.addEventListener('click', function () {
+    vibeOn = !vibeOn; store('breathVibe', vibeOn ? '1' : '0'); showVibe();
+    if (vibeOn) buzz();
+  });
+  function buzz() {
+    if (!vibeOn || document.hidden) return;
+    try {
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+      else if (navigator.vibrate) navigator.vibrate(8);
+    } catch (e) {}
+  }
+  function buzzTwice() { buzz(); setTimeout(buzz, 140); }
+  var lastPhase = null, lastTick = -1;
+  function vibeFor(p, t) {
+    if (mode !== 'playing') { lastPhase = p; return; }
+    if (p !== lastPhase) {
+      var fresh = t - p.t < 0.6;   // после перемотки посреди фазы не жужжим
+      lastPhase = p; lastTick = -1;
+      if (!fresh) return;
+      // Все толчки — «лёгкие», слабее щелчка линейки таймера в аффирмациях (там «средний»).
+      // Важные моменты (раунд, задержка, вдох после неё, конец) отмечаем двойным толчком.
+      if (p.type === 'inhale' && !p.last) buzz();
+      else if (/^(inhale|round|hold|recover|finish)$/.test(p.type)) buzzTwice();
+      return;
+    }
+    // Конец задержки: диктор считает «пять, четыре, три, два, один» по полторы секунды — тик на каждое число
+    if (p.type === 'hold') {
+      var j = Math.floor((t - (p.end - 7.5)) / 1.5);
+      if (j >= 0 && j <= 4 && j !== lastTick) { lastTick = j; buzz(); }
+    }
+  }
+
+  // --- Продолжить с места: помним, где остановились (на этом телефоне, 12 часов) ---
+  var RESUME_KEY = 'breathResume', resumeAt = null, lastSave = 0;
+  (function () {
+    try {
+      var r = JSON.parse(load(RESUME_KEY) || 'null');
+      if (r && r.t > 20 && r.t < TL.phases[TL.phases.length - 1].t && Date.now() - r.at < 12 * 3600e3) resumeAt = r.t;
+    } catch (e) {}
+  })();
+  function saveSpot(force) {
+    if (!audio) return;
+    var now = Date.now();
+    if (!force && now - lastSave < 3000) return;
+    lastSave = now;
+    var t = audio.currentTime;
+    store(RESUME_KEY, t > 20 && t < finishAt && !audio.ended ? JSON.stringify({ t: Math.round(t), at: now }) : null);
+  }
+  function showResume() {
+    var has = mode === 'ready' && resumeAt !== null;
+    screen.classList.toggle('has-resume', has);
+    els.restart.hidden = !has;
+    els.goLabel.textContent = has ? 'Продолжить с ' + mmss(resumeAt) : 'Начать';
+    els.cta.textContent = has ? 'Нажмите, чтобы продолжить' : 'Просто нажмите «Начать»';
+  }
+
   function ensureAudio() {
     if (audio) return;
     audio = new Audio('audio/breath/session.mp3');
     audio.preload = 'auto';
     audio.setAttribute('playsinline', '');
-    audio.addEventListener('ended', function () { setMode('done'); });
+    audio.addEventListener('ended', function () { store(RESUME_KEY, null); setMode('done'); });
+    // timeupdate приходит и в фоне (когда экран погас) — так место сохраняется всегда
+    audio.addEventListener('timeupdate', function () { if (mode === 'playing') saveSpot(false); });
     audio.addEventListener('loadedmetadata', function () {
       if (pendingSeek !== null) { audio.currentTime = pendingSeek; pendingSeek = null; }
     });
@@ -87,6 +154,7 @@
   }
   function pause() {
     if (audio) audio.pause();
+    saveSpot(true);
     if (mode === 'playing') setMode('paused');
     keepAwake(false);
   }
@@ -100,6 +168,8 @@
     els.playIcon.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
     els.playLabel.textContent = playing ? 'Пауза' : (m === 'done' ? 'Ещё раз' : 'Продолжить');
     if (m === 'done') keepAwake(false);
+    if (m !== 'ready') resumeAt = null;
+    showResume();
     setMediaState();
     draw();
   }
@@ -138,7 +208,17 @@
     haptic('medium');
     if (mode === 'playing') pause(); else play();
   });
-  els.go.addEventListener('click', function () { haptic('medium'); play(); });
+  els.go.addEventListener('click', function () {
+    haptic('medium');
+    // Чуть назад от места остановки (5 секунд), чтобы не начинать с середины фразы
+    if (resumeAt !== null) seek(Math.max(0, resumeAt - 5));
+    play();
+  });
+  els.restart.addEventListener('click', function () {
+    haptic('medium');
+    resumeAt = null; store(RESUME_KEY, null);
+    play();
+  });
 
   // --- Открыть / закрыть ---
   function onBack() { close(); }
@@ -187,6 +267,7 @@
   function draw() {
     var t = pendingSeek !== null ? pendingSeek : (audio ? audio.currentTime : 0);
     var p = phaseAt(t), k = (t - p.t) / Math.max(0.01, p.end - p.t);
+    vibeFor(p, t);
     var scale = 0.6, ring = null;
 
     if (mode === 'ready') {

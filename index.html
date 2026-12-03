@@ -156,7 +156,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <span class="br-title">Дыхательная практика</span>
-    <span class="br-top-gap"></span>
+    <!-- Вибрация в такт дыханию: вкл / выкл -->
+    <button class="br-back br-vibe" id="breathVibe" type="button" aria-pressed="true" aria-label="Вибрация">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2"/><path class="br-vibe-waves" d="M4.5 9v6M2 10.5v3M19.5 9v6M22 10.5v3"/><path class="br-vibe-off" d="M3 3l18 18"/></svg>
+    </button>
   </div>
 
   <!-- Три раунда: полоски заполняются цветом по ходу раунда -->
@@ -188,15 +191,16 @@
       При беременности, эпилепсии, проблемах с сердцем и давлением сначала посоветуйтесь с врачом.</div>
     <!-- Подсказка: рукописная надпись и стрелка с завитком на кнопку -->
     <div class="br-cta" aria-hidden="true">
-      <span class="br-cta-text">Просто нажмите «Начать»</span>
+      <span class="br-cta-text" id="breathCtaText">Просто нажмите «Начать»</span>
       <svg class="br-arrow" viewBox="0 0 64 72">
         <path class="br-arrow-line" pathLength="100" d="M6 10 C 30 2, 54 10, 50 28 C 47 40, 30 40, 32 30 C 34 20, 52 24, 50 42 C 49 52, 44 60, 38 66"/>
         <path class="br-arrow-head" pathLength="100" d="M30 58 L 38 67 L 47 60"/>
       </svg>
     </div>
     <button class="br-go" id="breathGo" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span>Начать</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span id="breathGoLabel">Начать</span>
     </button>
+    <button class="br-restart" id="breathRestart" type="button" hidden>Начать сначала</button>
   </div>
 
   <!-- Во время практики: назад к началу раунда / пауза / следующий раунд -->

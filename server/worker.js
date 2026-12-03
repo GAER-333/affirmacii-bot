@@ -14,6 +14,11 @@
 //   BOT_TOKEN       — токен бота (секрет)
 //   WEBHOOK_SECRET  — секретное слово вебхука (секрет)
 //   APP_URL         — адрес приложения (необязательно)
+//
+//  • Объявление о новой функции (один раз всем подписчикам):
+//      <адрес воркера>/announce?key=<WEBHOOK_SECRET> — страница с текстом и кнопкой «Разослать»;
+//      рассылает порциями по 45, сама продолжает, пока не дойдёт до конца, и показывает,
+//      скольким людям пришло. Повторно тем же людям не отправляет.
 
 const BATCH = 45;
 const FALLBACK = [
@@ -125,6 +130,63 @@ async function sendDailyBatch(env, now) {
   return { day: day, sent: sent, off: off, failed: failed, left: ids.length - done - batch.length };
 }
 
+// --- Объявление о новой функции: разослать один раз ---
+// Чтобы сделать новое объявление в будущем — поменять ANNOUNCE.id и текст.
+const ANNOUNCE = {
+  id: 'breath1',
+  text:
+    '🌬 <b>Новое в приложении — дыхательная практика</b>\n\n' +
+    'Холотропное дыхание за 13 минут: три раунда с задержками дыхания. Спокойный голос ведёт от начала до конца, ' +
+    'а солнце на экране дышит вместе с вами.\n\n' +
+    'Откройте приложение и нажмите «Дыхательная практика» на главном экране.\n\n' +
+    '<i>Только сидя или лёжа — не за рулём и не в воде.</i>',
+  button: '🌬 Попробовать',
+};
+async function announceState(env) {
+  const empty = { done: 0, sent: 0, off: 0, failed: 0, last: '' };
+  try { return JSON.parse((await env.SUBS.get('announce:' + ANNOUNCE.id)) || 'null') || empty; }
+  catch (e) { return empty; }
+}
+// Идём по списку по порядку и запоминаем последнего, кому отправили: так никто не получит дважды
+// и никто не пропадёт, даже если кто-то отпишется или подпишется посреди рассылки.
+const notYet = (ids, last) => ids.filter((id) => id > last);
+async function sendAnnounceBatch(env) {
+  const st = await announceState(env);
+  const ids = (await listSubscribers(env)).sort();
+  const rest = notYet(ids, st.last || '');
+  const batch = rest.slice(0, BATCH);
+  const markup = { inline_keyboard: [[{ text: ANNOUNCE.button, web_app: { url: appUrl(env) } }]] };
+  for (const chatId of batch) {
+    const r = await tg(env, 'sendMessage', { chat_id: chatId, text: ANNOUNCE.text, parse_mode: 'HTML', reply_markup: markup });
+    if (r.ok) st.sent++;
+    else if (r.status === 403) { await unsubscribe(env, chatId); st.off++; } // заблокировал бота
+    else st.failed++;
+  }
+  st.done += batch.length;
+  if (batch.length) st.last = batch[batch.length - 1];
+  await env.SUBS.put('announce:' + ANNOUNCE.id, JSON.stringify(st));
+  return { st: st, left: rest.length - batch.length, total: ids.length };
+}
+function announcePage(key, st, left, total, sending) {
+  const preview = ANNOUNCE.text.replace(/\n/g, '<br>');
+  const finished = st.done > 0 && left === 0;
+  const self = '/announce?key=' + encodeURIComponent(key);
+  const stats = st.done === 0 ? '<p>Подписчиков сейчас: <b>' + total + '</b>. Ещё никому не отправлено.</p>' :
+    '<p>✅ Пришло: <b>' + st.sent + '</b></p>' +
+    (st.off ? '<p>🚫 Заблокировали бота (больше не подписаны): <b>' + st.off + '</b></p>' : '') +
+    (st.failed ? '<p>⚠️ Не удалось отправить: <b>' + st.failed + '</b></p>' : '') +
+    '<p>' + (finished ? '🎉 Готово, разослано всем.' : '⏳ Осталось: <b>' + left + '</b>' + (sending ? ' — продолжаю сам…' : '')) + '</p>';
+  const action = finished ? '' : sending ? '' :
+    '<form method="POST" action="' + self + '&send=1"><button>' + (st.done ? 'Продолжить рассылку' : 'Разослать всем') + '</button></form>';
+  return '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    (sending && !finished ? '<meta http-equiv="refresh" content="2;url=' + self + '&send=1">' : '') +
+    '<title>Объявление</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;background:#0D0F08;color:#F3F6E8}' +
+    '.msg{background:#15180F;border:1px solid #262B19;border-radius:14px;padding:14px 16px;margin:12px 0}' +
+    'button{width:100%;height:52px;border:0;border-radius:999px;background:#CFEE5B;color:#10140A;font:700 17px system-ui;margin-top:8px}</style></head><body>' +
+    '<h2>Объявление о дыхательной практике</h2><div class="msg">' + preview + '<br><br>[' + ANNOUNCE.button + ']</div>' +
+    stats + action + '</body></html>';
+}
+
 export default {
   async fetch(request, env, ctx) {
     // Ручной запуск рассылки (проверить, не дожидаясь утра):
@@ -139,6 +201,20 @@ export default {
       }
       const result = await sendDailyBatch(env, now);
       return new Response(JSON.stringify(result), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    }
+    if (url.pathname === '/announce') {
+      const key = url.searchParams.get('key') || '';
+      if (!env.WEBHOOK_SECRET || key !== env.WEBHOOK_SECRET) return new Response('unauthorized', { status: 401 });
+      const html = (b) => new Response(b, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      // Отправка — только по нажатию кнопки (POST) или из автопродолжения; просто открыть ссылку — ничего не шлёт
+      const sending = url.searchParams.get('send') === '1';
+      if (sending) {
+        const r = await sendAnnounceBatch(env);
+        return html(announcePage(key, r.st, r.left, r.total, true));
+      }
+      const st = await announceState(env);
+      const ids = (await listSubscribers(env)).sort();
+      return html(announcePage(key, st, notYet(ids, st.last || '').length, ids.length, false));
     }
     if (request.method !== 'POST') return new Response('Бот аффирмаций работает 🌙', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     if (!env.WEBHOOK_SECRET || request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) {

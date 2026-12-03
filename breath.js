@@ -32,7 +32,7 @@
   }
 
   // --- Вибрация в такт практике (можно выключить кнопкой справа вверху) ---
-  // Лёгкий толчок на каждом вдохе, посильнее — в начале раунда и задержки, тики на последних 5 секундах.
+  // Лёгкий толчок на каждом вдохе, двойной — в начале раунда и задержки, тики на отсчёте «пять…один».
   // Работает, пока экран включён: в свёрнутом приложении телефон вибрацию не даёт.
   function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function store(key, v) { try { if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, v); } catch (e) {} }
@@ -41,16 +41,16 @@
   showVibe();
   els.vibe.addEventListener('click', function () {
     vibeOn = !vibeOn; store('breathVibe', vibeOn ? '1' : '0'); showVibe();
-    if (vibeOn) buzz('medium');
+    if (vibeOn) buzz();
   });
-  var VIBRATE_MS = { soft: 12, light: 18, medium: 35, heavy: 70, rigid: 25 };
-  function buzz(kind) {
+  function buzz() {
     if (!vibeOn || document.hidden) return;
     try {
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(kind);
-      else if (navigator.vibrate) navigator.vibrate(VIBRATE_MS[kind] || 20);
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+      else if (navigator.vibrate) navigator.vibrate(8);
     } catch (e) {}
   }
+  function buzzTwice() { buzz(); setTimeout(buzz, 140); }
   var lastPhase = null, lastTick = -1;
   function vibeFor(p, t) {
     if (mode !== 'playing') { lastPhase = p; return; }
@@ -58,17 +58,16 @@
       var fresh = t - p.t < 0.6;   // после перемотки посреди фазы не жужжим
       lastPhase = p; lastTick = -1;
       if (!fresh) return;
-      if (p.type === 'inhale') buzz(p.last ? 'medium' : 'light');
-      else if (p.type === 'round') buzz('medium');
-      else if (p.type === 'hold') buzz('heavy');
-      else if (p.type === 'recover') buzz('medium');
-      else if (p.type === 'finish') buzz('heavy');
+      // Все толчки — «лёгкие», слабее щелчка линейки таймера в аффирмациях (там «средний»).
+      // Важные моменты (раунд, задержка, вдох после неё, конец) отмечаем двойным толчком.
+      if (p.type === 'inhale' && !p.last) buzz();
+      else if (/^(inhale|round|hold|recover|finish)$/.test(p.type)) buzzTwice();
       return;
     }
     // Конец задержки: диктор считает «пять, четыре, три, два, один» по полторы секунды — тик на каждое число
     if (p.type === 'hold') {
       var j = Math.floor((t - (p.end - 7.5)) / 1.5);
-      if (j >= 0 && j <= 4 && j !== lastTick) { lastTick = j; buzz('rigid'); }
+      if (j >= 0 && j <= 4 && j !== lastTick) { lastTick = j; buzz(); }
     }
   }
 

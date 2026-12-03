@@ -6,7 +6,7 @@
 <title>Аффирмации</title>
 <!-- SDK Telegram Mini Apps: даёт доступ к window.Telegram.WebApp (тема, облачное хранилище, вибро и т.д.) -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Caveat:wght@500;700&display=swap">
 <!-- Tone.js — проигрывает фоновую музыку (и генерирует запасную, если файла с музыкой нет) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 <link rel="stylesheet" href="style.css">
@@ -56,6 +56,13 @@
       <span class="value current" id="currentLabel">—</span>
     </div>
   </div>
+
+  <!-- Вход в дыхательную практику (экран — в конце страницы, логика — breath.js) -->
+  <button class="br-entry" id="breathOpen" type="button">
+    <span class="br-entry-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h8"/></svg></span>
+    <span class="br-entry-text"><b>Дыхательная практика</b><span>Холотропное дыхание · 13 минут</span></span>
+    <span class="br-entry-arr" aria-hidden="true">›</span>
+  </button>
 
   <!-- Настройки звучания -->
   <div class="card">
@@ -142,9 +149,67 @@
   <p id="statusMsg"></p>
 </div>
 
+<!-- Экран дыхательной практики: поверх приложения, всегда тёмный -->
+<div class="br-screen" id="breathScreen" hidden role="dialog" aria-modal="true" aria-label="Дыхательная практика">
+  <div class="br-top">
+    <button class="br-back" id="breathClose" type="button" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <span class="br-title">Дыхательная практика</span>
+    <span class="br-top-gap"></span>
+  </div>
+
+  <!-- Три раунда: полоски заполняются цветом по ходу раунда -->
+  <div class="br-dots" id="breathDots" aria-hidden="true">
+    <div class="br-dot"><i><b></b></i><span>Раунд 1</span></div>
+    <div class="br-dot"><i><b></b></i><span>Раунд 2</span></div>
+    <div class="br-dot"><i><b></b></i><span>Раунд 3</span></div>
+  </div>
+  <div class="br-round" id="breathRound">&nbsp;</div>
+
+  <div class="br-sunbox" aria-hidden="true">
+    <div class="br-ring" style="--k:1"></div><div class="br-ring" style="--k:.8"></div><div class="br-ring" style="--k:.62"></div>
+    <svg class="br-progress" id="breathRing" viewBox="0 0 300 300">
+      <circle cx="150" cy="150" r="146" class="br-progress-track"/>
+      <circle cx="150" cy="150" r="146" class="br-progress-fill" id="breathRingFill" pathLength="100"/>
+    </svg>
+    <div class="br-sun" id="breathSun"></div>
+  </div>
+
+  <div class="br-phase" id="breathPhase">Холотропное дыхание</div>
+  <div class="br-hint" id="breathHint">13 минут · 3 раунда · задержки 30 с, 1 мин, 1,5 мин</div>
+
+  <!-- Субтитры: слова диктора, после фразы их «сдувает» -->
+  <div class="br-subs" id="breathSubs" aria-live="polite"></div>
+
+  <!-- До старта: предупреждение и кнопка -->
+  <div class="br-start" id="breathStart">
+    <div class="br-warn">⚠️ Только <b>сидя или лёжа</b> в безопасном месте. <b>Никогда</b> за рулём, в воде или стоя.
+      При беременности, эпилепсии, проблемах с сердцем и давлением сначала посоветуйтесь с врачом.</div>
+    <button class="br-go" id="breathGo" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span>Начать</span>
+    </button>
+  </div>
+
+  <!-- Во время практики: назад к началу раунда / пауза / следующий раунд -->
+  <div class="br-player" id="breathPlayer" hidden>
+    <button class="br-side" id="breathPrev" type="button" aria-label="К началу раунда">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5.5v13L9 12z"/></svg>
+    </button>
+    <button class="br-play" id="breathPlay" type="button">
+      <span id="breathPlayIcon"></span><span id="breathPlayLabel">Пауза</span>
+    </button>
+    <button class="br-side" id="breathNext" type="button" aria-label="Следующий раунд">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5.5v13L15 12z"/></svg>
+    </button>
+  </div>
+</div>
+
 <script src="data.js"></script>
 <script src="audio/levels.js"></script>
 <script src="solar.js"></script>
 <script src="app.js"></script>
+<script src="breath/timeline.js"></script>
+<script src="breath.js"></script>
 </body>
 </html>

@@ -408,6 +408,17 @@ html.br-open, html.br-open body { overflow:hidden; }
   color:var(--br-text); display:grid; place-items:center; cursor:pointer;
 }
 .br-back svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+.br-vibe svg { stroke-width:1.9; }
+.br-vibe .br-vibe-off { display:none; }
+.br-vibe[aria-pressed="false"] { opacity:.6; }
+.br-vibe[aria-pressed="false"] .br-vibe-waves { display:none; }
+.br-vibe[aria-pressed="false"] .br-vibe-off { display:inline; }
+.br-restart {
+  display:block; margin:8px auto 0; padding:6px 14px; border:0; background:none; cursor:pointer;
+  font:700 .92rem 'Manrope', sans-serif; color:var(--br-muted); text-decoration:underline; text-underline-offset:3px;
+}
+.br-restart[hidden] { display:none; }
+.br-screen.has-resume.is-ready .br-hint { display:none; }
 .br-title { font-weight:800; font-size:1.02rem; }
 
 /* Три раунда: полоски заполняются цветом, под каждой подпись */

@@ -340,3 +340,111 @@ p.sub { color:var(--muted); font-size:.88rem; text-align:center; line-height:1.5
   .dot-live, .seg-thumb.stretch { animation: none !important; }
   .seg-thumb { transition: none; }
 }
+
+/* ---------- Дыхательная практика ---------- */
+/* Кнопка входа — карточка под блоком «Готово к старту» */
+.br-entry {
+  width:100%; display:flex; align-items:center; gap:14px; margin-bottom:14px; padding:14px 18px;
+  background:var(--panel); border:1px solid var(--border); border-radius:20px;
+  font:inherit; color:var(--text); text-align:left; cursor:pointer;
+  transition: background-color .6s ease, border-color .6s ease, color .6s ease, transform .15s ease;
+}
+.br-entry:active { transform: scale(.98); }
+.br-entry-ic {
+  width:46px; height:46px; flex:none; border-radius:50%; display:grid; place-items:center;
+  background: radial-gradient(circle at 40% 35%, #FFE1B8, #F2994A 70%);
+  box-shadow: 0 0 18px rgba(242,153,74,.45);
+}
+.br-entry-ic svg { width:24px; height:24px; fill:none; stroke:#2B1606; stroke-width:2; stroke-linecap:round; }
+.br-entry-text b { display:block; font-weight:800; font-size:1rem; }
+.br-entry-text span { color:var(--muted); font-size:.82rem; }
+.br-entry-arr { margin-left:auto; color:var(--muted); font-size:1.5rem; line-height:1; }
+
+/* Сам экран — поверх всего, всегда тёмный, как ночное небо */
+html.br-open, html.br-open body { overflow:hidden; }
+.br-screen {
+  position:fixed; inset:0; z-index:100; overflow-y:auto;
+  display:flex; flex-direction:column; align-items:center;
+  padding: calc(var(--top-inset) + 16px) 16px calc(var(--bottom-inset) + 16px);
+  background: linear-gradient(#141633 0%, #2A1D3F 48%, #0D0F08 100%);
+  color:#F3F6E8; font-family:'Manrope', sans-serif;
+}
+.br-screen[hidden] { display:none; }
+.br-screen > * { width:100%; max-width:420px; }
+.br-top { display:flex; align-items:center; justify-content:space-between; }
+.br-back, .br-top-gap { width:42px; height:42px; flex:none; }
+.br-back {
+  border-radius:50%; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06);
+  color:#fff; display:grid; place-items:center; cursor:pointer;
+}
+.br-back svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+.br-title { font-weight:800; font-size:1.02rem; }
+
+.br-dots { display:flex; justify-content:center; gap:8px; margin-top:18px; }
+.br-dots i { width:34px; height:6px; border-radius:3px; background:rgba(255,255,255,.18); overflow:hidden; display:block; }
+.br-dots b { display:block; height:100%; width:0; background:#F2994A; border-radius:3px; }
+.br-round { margin-top:10px; text-align:center; color:#AAB; font-size:.85rem; min-height:1.2em; }
+.br-screen.is-ready .br-dots, .br-screen.is-ready .br-round { display:none; }
+
+.br-sunbox {
+  position:relative; width:min(300px, 78vw, 38vh); aspect-ratio:1; margin:18px auto 8px;
+  display:grid; place-items:center; flex-shrink:0;
+}
+.br-ring { position:absolute; width:calc(100% * var(--k)); height:calc(100% * var(--k)); border-radius:50%; border:1px solid rgba(255,200,150,.25); }
+.br-progress { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); opacity:0; transition:opacity .6s ease; }
+.br-progress.on { opacity:1; }
+.br-progress circle { fill:none; stroke-width:5; }
+.br-progress-track { stroke:rgba(255,255,255,.12); }
+.br-progress-fill { stroke:#F2994A; stroke-linecap:round; stroke-dasharray:100; stroke-dashoffset:100; }
+.br-sun {
+  width:64%; aspect-ratio:1; border-radius:50%; will-change:transform;
+  background: radial-gradient(circle at 45% 40%, #FFF6E0, #FFBE6B 45%, #F2784A 75%);
+  box-shadow: 0 0 60px 20px rgba(255,150,80,.35), 0 0 140px 50px rgba(255,120,60,.18);
+  transform: scale(.55);
+}
+
+.br-phase { text-align:center; font-weight:800; font-size:2.1rem; line-height:1.15; margin-top:6px; font-variant-numeric:tabular-nums; }
+.br-phase.small { font-size:1.6rem; }
+.br-phase.timer { font-size:3rem; }
+.br-hint { text-align:center; color:#AAB; font-size:.9rem; line-height:1.45; margin-top:6px; min-height:2.9em; }
+
+.br-start { margin-top:auto; padding-top:12px; }
+.br-start[hidden] { display:none; }
+.br-warn {
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12); border-radius:20px;
+  padding:14px 18px; font-size:.86rem; line-height:1.5; color:#DDE;
+}
+.br-warn b { color:#fff; }
+.br-go, .br-play {
+  border:0; border-radius:999px; background:#F2994A; color:#2B1606; cursor:pointer;
+  font:800 1.05rem 'Manrope', sans-serif; display:flex; align-items:center; justify-content:center; gap:8px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 14px rgba(0,0,0,.25);
+}
+.br-go { width:100%; height:58px; margin-top:14px; }
+.br-go svg, .br-play svg { width:16px; height:16px; fill:currentColor; }
+.br-go:active, .br-play:active, .br-side:active { transform:scale(.96); }
+
+.br-player {
+  margin-top:auto; display:flex; align-items:center; gap:4px; padding:6px; border-radius:999px;
+  background:rgba(12,14,28,.45); border:1px solid rgba(255,255,255,.12);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 10px 30px rgba(0,0,0,.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+}
+.br-player[hidden] { display:none; }
+.br-play { flex:1; padding:14px 22px; }
+.br-play span { display:inline-flex; }
+.br-side {
+  width:50px; height:50px; flex:none; border-radius:50%; border:none; background:none; color:#F3F6E8;
+  display:flex; align-items:center; justify-content:center; cursor:pointer;
+}
+.br-side svg { width:22px; height:22px; fill:currentColor; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.br-side:disabled { opacity:.35; cursor:default; }
+/* Маленькие экраны (iPhone SE и т.п.): всё сжимаем, чтобы кнопка «Начать» помещалась без прокрутки */
+@media (max-height: 640px) {
+  .br-sunbox { width:min(300px, 78vw, 30vh); margin:10px auto 4px; }
+  .br-phase.small { font-size:1.3rem; }
+  .br-phase.timer { font-size:2.4rem; }
+  .br-hint { min-height:0; font-size:.84rem; }
+  .br-warn { padding:10px 14px; font-size:.8rem; }
+  .br-go { height:52px; margin-top:10px; }
+}

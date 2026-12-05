@@ -91,12 +91,8 @@
     var has = mode === 'ready' && resumeAt !== null;
     screen.classList.toggle('has-resume', has);
     els.restart.hidden = !has;
-    var loading = loadState !== 'ready';
-    els.go.disabled = loading; els.restart.disabled = loading;
-    els.go.classList.toggle('is-loading', loading);
-    els.go.style.setProperty('--load', loadPct + '%');
-    els.goLabel.textContent = loading ? 'Загружаю звук… ' + loadPct + '%' : has ? 'Продолжить с ' + mmss(resumeAt) : 'Начать';
-    els.cta.textContent = loading ? 'Секунду, готовлю звук' : has ? 'Нажмите, чтобы продолжить' : 'Просто нажмите «Начать»';
+    els.goLabel.textContent = has ? 'Продолжить с ' + mmss(resumeAt) : 'Начать';
+    els.cta.textContent = has ? 'Нажмите, чтобы продолжить' : 'Просто нажмите «Начать»';
   }
 
   // --- Звук скачивается в память телефона ЦЕЛИКОМ до старта ---
@@ -106,33 +102,31 @@
   // Скачанный файл ещё и сохраняется в кэше: в следующий раз практика стартует сразу.
   var AUDIO_URL = 'audio/breath/session.mp3';
   var CACHE_NAME = 'breath-audio-' + TL.total;       // новый сеанс (другая длина) — новый кэш
-  var loadState = 'idle', loadPct = 0, audioSrc = null;
+  var loadState = 'idle', audioSrc = null;
   function setSrc(src) { audioSrc = src; ensureAudio(); audio.src = src; audio.load(); }
-  function finishLoad(src) { setSrc(src); loadState = 'ready'; showResume(); }
-  function readAll(res) {
-    var total = +res.headers.get('Content-Length') || 0;
-    if (!res.body || !res.body.getReader || !total) return res.blob();
-    var reader = res.body.getReader(), parts = [], got = 0;
-    return (function pump() {
-      return reader.read().then(function (r) {
-        if (r.done) return new Blob(parts, { type: 'audio/mpeg' });
-        parts.push(r.value); got += r.value.length;
-        var pct = Math.min(99, Math.floor(got * 100 / total));
-        if (pct !== loadPct) { loadPct = pct; showResume(); }
-        return pump();
-      });
-    })();
+  // Скачалось. Если человек уже нажал «Начать» и слушает «потоком» — незаметно пересаживаем
+  // плеер на скачанный файл с той же секунды, дальше сеть не нужна.
+  function finishLoad(src) {
+    loadState = 'ready';
+    if (audioSrc === src) return;
+    if (!audioSrc) { setSrc(src); return; }
+    var t = audio.currentTime, wasPlaying = !audio.paused;
+    pendingSeek = t; swapping = true;
+    setSrc(src);
+    if (wasPlaying) { var p = audio.play(); if (p && p.catch) p.catch(function () {}); }
+    setTimeout(function () { swapping = false; }, 1500);
   }
+  var swapping = false;
   function preloadAudio() {
     if (loadState !== 'idle') return;
-    loadState = 'loading'; loadPct = 0; showResume();
+    loadState = 'loading';
     var cache = null;
     var openCache = window.caches ? caches.open(CACHE_NAME).then(function (c) { cache = c; return c.match(AUDIO_URL); }).catch(function () { return null; }) : Promise.resolve(null);
     openCache.then(function (hit) {
       if (hit) return hit.blob();
       return fetch(AUDIO_URL).then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        return readAll(res);
+        return res.blob();
       }).then(function (blob) {
         if (cache) {
           cache.put(AUDIO_URL, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } })).catch(function () {});
@@ -161,7 +155,7 @@
       if (pendingSeek !== null) { audio.currentTime = pendingSeek; pendingSeek = null; }
     });
     // Пауза могла прийти «снаружи» (наушники, экран блокировки) — показываем её на экране
-    audio.addEventListener('pause', function () { if (mode === 'playing' && !audio.ended) setMode('paused'); });
+    audio.addEventListener('pause', function () { if (mode === 'playing' && !audio.ended && !swapping) setMode('paused'); });
     audio.addEventListener('play', function () { if (mode !== 'playing') setMode('playing'); });
   }
 
@@ -199,7 +193,7 @@
 
   function play() {
     ensureAudio();
-    if (!audioSrc) return;   // ещё скачивается — кнопка «Начать» пока неактивна
+    if (!audioSrc) setSrc(AUDIO_URL);   // ещё не скачалось — начинаем «потоком», потом пересядем на скачанное
     if (mode === 'done') audio.currentTime = 0;
     var p = audio.play();
     if (p && p.catch) p.catch(function () { setMode('paused'); });

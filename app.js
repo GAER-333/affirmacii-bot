@@ -1643,7 +1643,10 @@
   }
 
   // Для экрана дыхания (breath.js): перед практикой ставим аффирмации на паузу
-  window.AffirmApp = { pause: function () { if (state.mode === 'playing') pausePlayback(); } };
+  window.AffirmApp = {
+    pause: function () { if (state.mode === 'playing') pausePlayback(); },
+    isPlaying: function () { return state.mode === 'playing'; },   // для серии «огонёк»
+  };
 
   els.playBtn.addEventListener('click', togglePlay);
   els.prevBtn.addEventListener('click', function () { step(-1); });

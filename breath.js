@@ -318,6 +318,8 @@
     var t = pendingSeek !== null ? pendingSeek : (audio ? audio.currentTime : 0);
     var p = phaseAt(t), k = (t - p.t) / Math.max(0.01, p.end - p.t);
     vibeFor(p, t);
+    // Дослушали до завершения — день засчитан в серию «огонёк»
+    if (mode === 'playing' && t >= finishAt && window.Streak) window.Streak.markToday();
     var scale = 0.6, ring = null;
 
     if (mode === 'ready') {

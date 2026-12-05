@@ -549,3 +549,67 @@ html.br-open, html.br-open body { overflow:hidden; }
   .br-arrow { width:36px; height:40px; }
   .br-screen.is-ready .br-sunbox { width:min(300px, 74vw, 20vh); }
 }
+
+/* ---------- Серия «огонёк» ---------- */
+.sk-line {
+  display:flex; align-items:center; justify-content:center; gap:4px; margin:-4px auto 14px; padding:4px 12px;
+  border:0; background:none; cursor:pointer; font:700 .88rem 'Manrope', sans-serif; color:var(--accent-text);
+  --f1:#F4FFB8; --f2:#CFEE5B; --f3:#FFFFFF; --fg:rgba(207,238,91,.55);
+}
+:root[data-time="morning"] .sk-line, :root[data-time="morning"] .sk-sheet { --f1:#FFD36B; --f2:#F2994A; --f3:#FFF4D6; --fg:rgba(242,153,74,.55); }
+:root[data-time="day"] .sk-line, :root[data-time="day"] .sk-sheet { --f1:#FFE48A; --f2:#2E9CC4; --f3:#FFFFFF; --fg:rgba(46,156,196,.5); }
+.sk-sheet { --f1:#F4FFB8; --f2:#CFEE5B; --f3:#FFFFFF; --fg:rgba(207,238,91,.55); }
+.sk-line:active { transform:scale(.96); }
+.sk-flame { display:inline-block; width:20px; height:20px; }
+.sk-flame svg { width:100%; height:100%; overflow:visible; filter: drop-shadow(0 0 5px var(--fg)); }
+.sk-outer { fill:var(--f2); }
+.sk-inner { fill:var(--f1); }
+/* живой огонёк: языки пламени колышутся, сердцевина подрагивает, свечение дышит */
+.sk-outer { transform-origin:50% 95%; animation: sk-flick 1.6s ease-in-out infinite; }
+.sk-inner { transform-origin:50% 95%; animation: sk-core 1.1s ease-in-out infinite; }
+.sk-flame svg { animation: sk-glow 2.4s ease-in-out infinite; }
+@keyframes sk-flick { 0%,100% { transform: scale(1,1) skewX(0); } 25% { transform: scale(.96,1.06) skewX(-3deg); } 50% { transform: scale(1.03,.97) skewX(2deg); } 75% { transform: scale(.98,1.04) skewX(-1deg); } }
+@keyframes sk-core { 0%,100% { transform: scale(1); fill:var(--f1); } 50% { transform: scale(.9,1.12); fill:var(--f3); } }
+@keyframes sk-glow { 0%,100% { filter: drop-shadow(0 0 4px var(--fg)); } 50% { filter: drop-shadow(0 0 9px var(--fg)); } }
+/* серия ещё не началась — огонёк серый и не горит */
+.sk-line.is-off { color:var(--muted); }
+.sk-line.is-off .sk-outer { fill:var(--dot-idle); animation:none; }
+.sk-line.is-off .sk-inner { fill:var(--muted); opacity:.4; animation:none; }
+.sk-line.is-off .sk-flame svg { filter:none; animation:none; }
+/* день засчитан — огонёк вспыхивает */
+.sk-line.pop .sk-flame { animation: sk-pop .8s cubic-bezier(.3,1.6,.5,1); }
+@keyframes sk-pop { 0% { transform:scale(1); } 40% { transform:scale(1.8); } 100% { transform:scale(1); } }
+
+/* Окошко снизу */
+.sk-sheet { position:fixed; inset:0; z-index:150; }
+.sk-sheet[hidden] { display:none; }
+.sk-bg { position:absolute; inset:0; background:rgba(0,0,0,.45); opacity:0; transition:opacity .3s ease; }
+.sk-panel {
+  position:absolute; left:0; right:0; bottom:0; margin:0 auto; max-width:480px;
+  background:var(--panel); color:var(--text); border-radius:26px 26px 0 0; text-align:center;
+  padding:12px 22px calc(20px + var(--bottom-inset)); font-family:'Manrope', sans-serif;
+  transform:translateY(100%); transition:transform .3s cubic-bezier(.2,.8,.3,1);
+}
+.sk-sheet.open .sk-bg { opacity:1; }
+.sk-sheet.open .sk-panel { transform:none; }
+.sk-grip { width:40px; height:5px; border-radius:3px; background:var(--border); margin:0 auto 14px; }
+.sk-big .sk-flame { width:64px; height:64px; }
+.sk-panel h3 { margin:6px 0 2px; font-size:1.4rem; }
+.sk-panel p { margin:0 0 16px; color:var(--muted); font-size:.9rem; line-height:1.4; }
+.sk-week { display:flex; justify-content:space-between; }
+.sk-d { display:flex; flex-direction:column; align-items:center; gap:5px; font-size:.72rem; font-weight:700; color:var(--muted); }
+.sk-d i { width:32px; height:32px; border-radius:50%; background:var(--dot-idle); display:grid; place-items:center; font-style:normal; font-size:.8rem; }
+.sk-d.ok i { background:var(--accent); color:var(--on-accent); }
+.sk-d.ok i::after { content:'✓'; font-weight:800; }
+.sk-d.fr i { background:none; border:2px dashed var(--accent); }
+.sk-d.fr i::after { content:'❄'; color:var(--accent-text); }
+.sk-d.now i { box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.sk-d.now { color:var(--text); }
+.sk-panel small { display:block; margin-top:16px; color:var(--muted); font-size:.8rem; line-height:1.4; }
+.sk-ok {
+  width:100%; height:50px; margin-top:16px; border:0; border-radius:999px; cursor:pointer;
+  background:var(--accent); color:var(--on-accent); font:800 1rem 'Manrope', sans-serif;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-outer, .sk-inner, .sk-flame svg, .sk-line.pop .sk-flame { animation:none !important; }
+}

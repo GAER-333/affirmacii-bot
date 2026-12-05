@@ -91,13 +91,67 @@
     var has = mode === 'ready' && resumeAt !== null;
     screen.classList.toggle('has-resume', has);
     els.restart.hidden = !has;
-    els.goLabel.textContent = has ? 'Продолжить с ' + mmss(resumeAt) : 'Начать';
-    els.cta.textContent = has ? 'Нажмите, чтобы продолжить' : 'Просто нажмите «Начать»';
+    var loading = loadState !== 'ready';
+    els.go.disabled = loading; els.restart.disabled = loading;
+    els.go.classList.toggle('is-loading', loading);
+    els.go.style.setProperty('--load', loadPct + '%');
+    els.goLabel.textContent = loading ? 'Загружаю звук… ' + loadPct + '%' : has ? 'Продолжить с ' + mmss(resumeAt) : 'Начать';
+    els.cta.textContent = loading ? 'Секунду, готовлю звук' : has ? 'Нажмите, чтобы продолжить' : 'Просто нажмите «Начать»';
+  }
+
+  // --- Звук скачивается в память телефона ЦЕЛИКОМ до старта ---
+  // Если играть «потоком», телефон докачивает файл по ходу. Когда экран гаснет, система может
+  // остановить докачку, и звук обрывается там, где кончилось скачанное (так было на 3-м раунде).
+  // Поэтому сначала забираем весь файл (12 МБ), потом играем его из памяти — сеть больше не нужна.
+  // Скачанный файл ещё и сохраняется в кэше: в следующий раз практика стартует сразу.
+  var AUDIO_URL = 'audio/breath/session.mp3';
+  var CACHE_NAME = 'breath-audio-' + TL.total;       // новый сеанс (другая длина) — новый кэш
+  var loadState = 'idle', loadPct = 0, audioSrc = null;
+  function setSrc(src) { audioSrc = src; ensureAudio(); audio.src = src; audio.load(); }
+  function finishLoad(src) { setSrc(src); loadState = 'ready'; showResume(); }
+  function readAll(res) {
+    var total = +res.headers.get('Content-Length') || 0;
+    if (!res.body || !res.body.getReader || !total) return res.blob();
+    var reader = res.body.getReader(), parts = [], got = 0;
+    return (function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) return new Blob(parts, { type: 'audio/mpeg' });
+        parts.push(r.value); got += r.value.length;
+        var pct = Math.min(99, Math.floor(got * 100 / total));
+        if (pct !== loadPct) { loadPct = pct; showResume(); }
+        return pump();
+      });
+    })();
+  }
+  function preloadAudio() {
+    if (loadState !== 'idle') return;
+    loadState = 'loading'; loadPct = 0; showResume();
+    var cache = null;
+    var openCache = window.caches ? caches.open(CACHE_NAME).then(function (c) { cache = c; return c.match(AUDIO_URL); }).catch(function () { return null; }) : Promise.resolve(null);
+    openCache.then(function (hit) {
+      if (hit) return hit.blob();
+      return fetch(AUDIO_URL).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return readAll(res);
+      }).then(function (blob) {
+        if (cache) {
+          cache.put(AUDIO_URL, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } })).catch(function () {});
+          // старые версии сеанса из кэша убираем, чтобы не занимали место
+          caches.keys().then(function (ks) { ks.forEach(function (k) { if (/^breath-audio-/.test(k) && k !== CACHE_NAME) caches.delete(k); }); }).catch(function () {});
+        }
+        return blob;
+      });
+    }).then(function (blob) {
+      finishLoad(URL.createObjectURL(blob));
+    }).catch(function () {
+      // Не вышло скачать целиком (нет памяти, старый телефон) — играем как раньше, потоком
+      finishLoad(AUDIO_URL);
+    });
   }
 
   function ensureAudio() {
     if (audio) return;
-    audio = new Audio('audio/breath/session.mp3');
+    audio = new Audio();
     audio.preload = 'auto';
     audio.setAttribute('playsinline', '');
     audio.addEventListener('ended', function () { store(RESUME_KEY, null); setMode('done'); });
@@ -145,6 +199,7 @@
 
   function play() {
     ensureAudio();
+    if (!audioSrc) return;   // ещё скачивается — кнопка «Начать» пока неактивна
     if (mode === 'done') audio.currentTime = 0;
     var p = audio.play();
     if (p && p.catch) p.catch(function () { setMode('paused'); });
@@ -187,7 +242,7 @@
     // Пока файл не начал грузиться, перемотать нельзя — запомним и перемотаем, как только сможем
     if (audio.readyState < 1) {
       pendingSeek = t;
-      if (audio.preload !== 'auto' || audio.networkState === 0) audio.load();
+      if (audioSrc && audio.networkState === 0) audio.load();
     } else audio.currentTime = t;
     if (mode === 'done') setMode('paused');
     draw();
@@ -229,6 +284,7 @@
     document.documentElement.classList.add('br-open');
     if (tg && tg.BackButton) { try { tg.BackButton.onClick(onBack); tg.BackButton.show(); } catch (e) {} }
     setMode(mode === 'playing' ? 'playing' : mode);
+    preloadAudio();
     loop();
   }
   function close() {
@@ -373,7 +429,7 @@
   }
 
   // Для проверки из консоли: BreathScreen.seek(секунда)
-  window.BreathScreen = { seek: seek, open: open };
+  window.BreathScreen = { seek: seek, open: open, _audio: function () { return audio; } };
 
   setMode('ready');
 })();

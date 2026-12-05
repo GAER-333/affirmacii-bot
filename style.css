@@ -492,6 +492,14 @@ html.br-open, html.br-open body { overflow:hidden; }
   box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 14px rgba(0,0,0,.2);
 }
 .br-go { width:100%; height:58px; margin-top:4px; }
+/* Пока звук скачивается — кнопка заполняется цветом слева направо, как полоска загрузки */
+.br-go.is-loading {
+  cursor:default; color:var(--br-text);
+  background: linear-gradient(90deg, var(--br-accent) var(--load, 0%), var(--br-soft) var(--load, 0%));
+  border:1px solid var(--br-line);
+}
+.br-go.is-loading svg { display:none; }
+.br-restart:disabled { opacity:.4; cursor:default; }
 /* Подсказка над кнопкой «Начать»: надпись «пишется», стрелка рисуется и слегка покачивается */
 .br-cta {
   display:flex; align-items:flex-end; justify-content:center; gap:4px; margin-top:8px;

@@ -95,9 +95,57 @@
     els.cta.textContent = has ? 'Нажмите, чтобы продолжить' : 'Просто нажмите «Начать»';
   }
 
+  // --- Звук скачивается в память телефона ЦЕЛИКОМ до старта ---
+  // Если играть «потоком», телефон докачивает файл по ходу. Когда экран гаснет, система может
+  // остановить докачку, и звук обрывается там, где кончилось скачанное (так было на 3-м раунде).
+  // Поэтому сначала забираем весь файл (12 МБ), потом играем его из памяти — сеть больше не нужна.
+  // Скачанный файл ещё и сохраняется в кэше: в следующий раз практика стартует сразу.
+  var AUDIO_URL = 'audio/breath/session.mp3';
+  var CACHE_NAME = 'breath-audio-' + TL.total;       // новый сеанс (другая длина) — новый кэш
+  var loadState = 'idle', audioSrc = null;
+  function setSrc(src) { audioSrc = src; ensureAudio(); audio.src = src; audio.load(); }
+  // Скачалось. Если человек уже нажал «Начать» и слушает «потоком» — незаметно пересаживаем
+  // плеер на скачанный файл с той же секунды, дальше сеть не нужна.
+  function finishLoad(src) {
+    loadState = 'ready';
+    if (audioSrc === src) return;
+    if (!audioSrc) { setSrc(src); return; }
+    var t = audio.currentTime, wasPlaying = !audio.paused;
+    pendingSeek = t; swapping = true;
+    setSrc(src);
+    if (wasPlaying) { var p = audio.play(); if (p && p.catch) p.catch(function () {}); }
+    setTimeout(function () { swapping = false; }, 1500);
+  }
+  var swapping = false;
+  function preloadAudio() {
+    if (loadState !== 'idle') return;
+    loadState = 'loading';
+    var cache = null;
+    var openCache = window.caches ? caches.open(CACHE_NAME).then(function (c) { cache = c; return c.match(AUDIO_URL); }).catch(function () { return null; }) : Promise.resolve(null);
+    openCache.then(function (hit) {
+      if (hit) return hit.blob();
+      return fetch(AUDIO_URL).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.blob();
+      }).then(function (blob) {
+        if (cache) {
+          cache.put(AUDIO_URL, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } })).catch(function () {});
+          // старые версии сеанса из кэша убираем, чтобы не занимали место
+          caches.keys().then(function (ks) { ks.forEach(function (k) { if (/^breath-audio-/.test(k) && k !== CACHE_NAME) caches.delete(k); }); }).catch(function () {});
+        }
+        return blob;
+      });
+    }).then(function (blob) {
+      finishLoad(URL.createObjectURL(blob));
+    }).catch(function () {
+      // Не вышло скачать целиком (нет памяти, старый телефон) — играем как раньше, потоком
+      finishLoad(AUDIO_URL);
+    });
+  }
+
   function ensureAudio() {
     if (audio) return;
-    audio = new Audio('audio/breath/session.mp3');
+    audio = new Audio();
     audio.preload = 'auto';
     audio.setAttribute('playsinline', '');
     audio.addEventListener('ended', function () { store(RESUME_KEY, null); setMode('done'); });
@@ -107,7 +155,7 @@
       if (pendingSeek !== null) { audio.currentTime = pendingSeek; pendingSeek = null; }
     });
     // Пауза могла прийти «снаружи» (наушники, экран блокировки) — показываем её на экране
-    audio.addEventListener('pause', function () { if (mode === 'playing' && !audio.ended) setMode('paused'); });
+    audio.addEventListener('pause', function () { if (mode === 'playing' && !audio.ended && !swapping) setMode('paused'); });
     audio.addEventListener('play', function () { if (mode !== 'playing') setMode('playing'); });
   }
 
@@ -145,6 +193,7 @@
 
   function play() {
     ensureAudio();
+    if (!audioSrc) setSrc(AUDIO_URL);   // ещё не скачалось — начинаем «потоком», потом пересядем на скачанное
     if (mode === 'done') audio.currentTime = 0;
     var p = audio.play();
     if (p && p.catch) p.catch(function () { setMode('paused'); });
@@ -187,7 +236,7 @@
     // Пока файл не начал грузиться, перемотать нельзя — запомним и перемотаем, как только сможем
     if (audio.readyState < 1) {
       pendingSeek = t;
-      if (audio.preload !== 'auto' || audio.networkState === 0) audio.load();
+      if (audioSrc && audio.networkState === 0) audio.load();
     } else audio.currentTime = t;
     if (mode === 'done') setMode('paused');
     draw();
@@ -229,6 +278,7 @@
     document.documentElement.classList.add('br-open');
     if (tg && tg.BackButton) { try { tg.BackButton.onClick(onBack); tg.BackButton.show(); } catch (e) {} }
     setMode(mode === 'playing' ? 'playing' : mode);
+    preloadAudio();
     loop();
   }
   function close() {
@@ -373,7 +423,7 @@
   }
 
   // Для проверки из консоли: BreathScreen.seek(секунда)
-  window.BreathScreen = { seek: seek, open: open };
+  window.BreathScreen = { seek: seek, open: open, _audio: function () { return audio; } };
 
   setMode('ready');
 })();

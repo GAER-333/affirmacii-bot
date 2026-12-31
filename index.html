@@ -1,15 +1,18 @@
 <!DOCTYPE html>
 <html lang="ru" data-time="night">
 <head>
+<meta name="letters-api" content="https://affirmacii-bot.sukhowerkhov-igor.workers.dev/letters">
+<meta name="premium-api" content="https://affirmacii-bot.sukhowerkhov-igor.workers.dev/premium">
+<meta name="profile-api" content="https://affirmacii-bot.sukhowerkhov-igor.workers.dev/profile">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Аффирмации</title>
+<title>Мне спокойно · Аффирмации</title>
 <!-- SDK Telegram Mini Apps: даёт доступ к window.Telegram.WebApp (тема, облачное хранилище, вибро и т.д.) -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Caveat:wght@500;700&display=swap">
 <!-- Tone.js — проигрывает фоновую музыку (и генерирует запасную, если файла с музыкой нет) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=b4a8f8103e">
 </head>
 <body>
 <!-- Солнечная система (рисуется в solar.js) — фон всей верхней части экрана -->
@@ -40,23 +43,35 @@
   <h1 id="title">Спокойной ночи</h1>
   <p class="sub" id="subtitle"></p>
   <!-- Серия «огонёк» (логика — streak.js): по нажатию открывается окошко с неделей -->
+  <div class="main-links">
   <button class="sk-line" id="streak" type="button">
     <span class="sk-flame"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="sk-outer" d="M24 3c2 7 10 11 12 20 3 11-4 21-12 21S9 37 11 27c1-6 5-8 6-14 3 3 4 6 4 9 2-4 4-11 3-19z"/><path class="sk-inner" d="M24 22c1 4 6 6 6 12 0 5-3 8-6 8s-6-3-6-7c0-3 2-4 3-7 1 2 2 3 2 4 1-3 1-6 1-10z"/></svg></span><span id="streakText">Начните серию сегодня</span>
   </button>
+  </div>
 
+  <div class="pack-tabs" role="group" aria-label="Наборы аффирмаций">
+    <button id="dailyPack" type="button" aria-pressed="true">На каждый день</button>
+    <button id="topicPack" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="packSheet"><span>По темам</span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></button>
+  </div>
+  <button type="button" id="premiumOpen" aria-haspopup="dialog" aria-controls="pathSheet"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3Q10 12 18 13Q10 14 9 23Q8 14 0 13Q8 12 9 3M19 0Q20 5 24 6Q20 7 19 12Q18 7 14 6Q18 5 19 0"/></svg>Премиум<span class="perks">Что входит</span><span class="premium-active"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><path d="m6 10 3 3 5-6"/></svg>Активен</span><svg class="arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+  <dialog id="packSheet" aria-labelledby="packTitle">
+    <div class="pack-head"><button type="button" id="packBack" aria-label="К темам" hidden>‹</button><h2 id="packTitle">Темы аффирмаций</h2><button type="button" id="packClose" aria-label="Закрыть" autofocus>×</button></div>
+    <div id="packContent"></div>
+  </dialog>
   <div class="card">
     <div class="card-row">
       <div class="status-label"><span class="dot" id="statusDot"></span><span id="statusText">Готово к старту</span></div>
     </div>
+    <p id="statusMsg" role="status" aria-live="polite"></p>
     <div class="card-row progress-row">
       <div class="progress-top">
-        <span class="muted-label">Прогресс</span>
+        <span class="muted-label">Номер в списке</span>
         <span class="value" id="progressLabel">— из 0</span>
       </div>
       <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
     </div>
     <div class="card-row">
-      <span class="muted-label">Текущая</span>
+      <span class="muted-label">Фраза</span>
       <span class="value current" id="currentLabel">—</span>
     </div>
   </div>
@@ -64,7 +79,14 @@
   <!-- Вход в дыхательную практику (экран — в конце страницы, логика — breath.js) -->
   <button class="br-entry" id="breathOpen" type="button">
     <span class="br-entry-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h8"/></svg></span>
-    <span class="br-entry-text"><b>Дыхательная практика</b><span>Холотропное дыхание · 13 минут</span></span>
+    <span class="br-entry-text"><b>Дыхательная практика</b><span>Дыхание с задержками · 13 минут</span></span>
+    <span class="br-entry-arr" aria-hidden="true">›</span>
+  </button>
+
+  <!-- Вход в режим «Мой путь»: журнал дня, челленджи, письмо в будущее (логика — path.js) -->
+  <button class="br-entry mp-entry" id="pathOpen" type="button">
+    <span class="br-entry-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20c2-6 12-4 14-12M15 4h4v4"/><circle cx="5" cy="20" r="1.2"/></svg></span>
+    <span class="br-entry-text"><b>Мой путь</b><span>Журнал · челленджи · письма</span></span>
     <span class="br-entry-arr" aria-hidden="true">›</span>
   </button>
 
@@ -93,12 +115,13 @@
     </div>
     <div class="card-row sleep-row">
       <span class="muted-label">Темп речи</span>
-      <div class="chips" id="speedChips" role="group" aria-label="Темп речи">
-        <button data-rate="0.8" aria-pressed="false">0.8×</button>
-        <button data-rate="0.9" aria-pressed="false">0.9×</button>
-        <button data-rate="1" aria-pressed="true">1×</button>
-        <button data-rate="1.1" aria-pressed="false">1.1×</button>
+      <div class="chips" id="speedChips" role="group" aria-label="Темп речи" aria-describedby="speedHint">
+        <button data-rate="0.8" aria-pressed="false">Медленно</button>
+        <button data-rate="0.9" aria-pressed="false">Спокойно</button>
+        <button data-rate="1" aria-pressed="true">Обычно</button>
+        <button data-rate="1.1" aria-pressed="false">Быстрее</button>
       </div>
+      <small id="speedHint">Меняется длина пауз между словами и фразами.</small>
     </div>
     <div class="card-row sleep-row">
       <div class="sleep-top">
@@ -131,13 +154,19 @@
 
   <!-- Свои фразы -->
   <div class="row-add">
-    <input id="phraseInput" placeholder="Своя фраза" maxlength="200" enterkeyhint="done" />
+    <input id="phraseInput" aria-label="Своя фраза" placeholder="Своя фраза" maxlength="200" enterkeyhint="done" />
     <button id="addBtn" aria-label="Добавить фразу">+</button>
   </div>
   <div class="custom-note">
-    <span>Свои фразы озвучиваются голосом диктора за пару секунд</span>
-    <button id="clearBtn" hidden>Удалить мои</button>
+    <span>Для озвучки в Telegram текст отправляется в Яндекс SpeechKit. Нужен интернет.</span>
+    <button type="button" id="clearBtn" aria-haspopup="dialog" aria-controls="clearPhrases" hidden>Удалить свои фразы</button>
   </div>
+  <dialog id="clearPhrases" aria-labelledby="clearTitle" aria-describedby="clearInfo">
+    <h2 id="clearTitle">Удалить свои фразы?</h2>
+    <p id="clearInfo"></p>
+    <button id="keepCustom" type="button" autofocus>Оставить фразы</button>
+    <button id="removeCustom" type="button">Удалить</button>
+  </dialog>
 
   <!-- Панель плеера, закреплена внизу экрана -->
   <div class="player">
@@ -150,7 +179,6 @@
     </button>
   </div>
 
-  <p id="statusMsg"></p>
 </div>
 
 <!-- Экран дыхательной практики: поверх приложения, всегда тёмный -->
@@ -183,8 +211,8 @@
     <div class="br-sun" id="breathSun"></div>
   </div>
 
-  <div class="br-phase" id="breathPhase">Холотропное дыхание</div>
-  <div class="br-hint" id="breathHint">13 минут · 3 раунда · задержки 30 с, 1 мин, 1,5 мин</div>
+  <div class="br-phase" id="breathPhase">Дыхание с задержками</div>
+  <div class="br-hint" id="breathHint">13 минут · 3 раунда · задержки 30, 60 и 90 секунд</div>
 
   <!-- Субтитры: слова диктора, после фразы их «сдувает» -->
   <div class="br-subs" id="breathSubs" aria-live="polite"></div>
@@ -221,10 +249,32 @@
   </div>
 </div>
 
-<script src="data.js"></script>
-<script src="audio/levels.js"></script>
-<script src="solar.js"></script>
-<script src="app.js"></script>
+<!-- Режим «Мой путь» (логика — path.js) -->
+<div class="mp-screen" id="pathScreen" hidden role="dialog" aria-modal="true" aria-label="Мой путь">
+  <div class="mp-top">
+    <button class="mp-back" id="pathClose" type="button" aria-label="Закрыть">‹</button>
+    <h2>Мой путь</h2>
+    <span class="mp-demo">демо</span>
+  </div>
+  <div class="mp-tabs" role="tablist">
+    <button type="button" role="tab" data-tab="log" aria-selected="true"><span aria-hidden="true">📓 </span>Журнал</button>
+    <button type="button" role="tab" data-tab="ch"><span aria-hidden="true">🏁 </span>Челленджи</button>
+    <button type="button" role="tab" data-tab="mail"><span aria-hidden="true">✉️ </span>Письма</button>
+  </div>
+  <div class="mp-body" id="pathBody"></div>
+</div>
+<div class="sk-sheet mp-sheet" id="pathSheet" hidden role="dialog" aria-modal="true">
+  <div class="sk-bg" id="pathSheetBg"></div>
+  <div class="sk-panel" id="pathSheetPanel"></div>
+</div>
+
+<script src="audio/pack-voices.js?v=ff51eea3f0"></script>
+<script src="packs.js?v=8877e5c12a"></script>
+<script src="premium.js?v=87b4fa6e8e"></script>
+<script src="data.js?v=308cd86dac"></script>
+<script src="audio/levels.js?v=3dd6cf6397"></script>
+<script src="solar.js?v=b3addb0ad1"></script>
+<script src="app.js?v=79241635a9"></script>
 <!-- Окошко серии: неделя, «заморозка» -->
 <div class="sk-sheet" id="streakSheet" hidden role="dialog" aria-modal="true" aria-label="Серия">
   <div class="sk-bg" id="streakBg"></div>
@@ -239,8 +289,10 @@
   </div>
 </div>
 
-<script src="streak.js"></script>
-<script src="breath/timeline.js"></script>
-<script src="breath.js"></script>
+<script src="streak.js?v=ab176ab4e1"></script>
+<script src="breath/timeline.js?v=3f968c9702"></script>
+<script src="breath.js?v=63114e36d7"></script>
+<script src="profile.js?v=3f9aba3abd"></script>
+<script src="path.js?v=ce4436e7a8"></script>
 </body>
 </html>

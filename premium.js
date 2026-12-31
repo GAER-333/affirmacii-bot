@@ -1,0 +1,198 @@
+// Telegram Stars. Сервер подтверждает и срок доступа, и содержимое каждого набора.
+// Автономный HTML этот модуль не загружает.
+(function () {
+  'use strict';
+  const app = window.Telegram?.WebApp;
+  const owner = String(app?.initDataUnsafe?.user?.id || '');
+  const raw = app?.initData;
+  const url = document.querySelector('meta[name="premium-api"]')?.content;
+  const sameUser = () => !!owner && !!raw && raw === app?.initData &&
+    owner === String(app?.initDataUnsafe?.user?.id) && location.protocol === 'https:' && !!url;
+  const previews = AFFIRMATION_PACKS.map(p => p.phrases.slice(0,3));
+  const bank = new Map();
+  let info = {status:'loading', enabled:false, recurring:false, price:99, expiresAt:null, message:''};
+  let revision=0, deadline=0, monotonicEnd=0, expiry, retry, watchdog, lastActive=false, checking=false, refreshQueued=false;
+  const storageKey='mne:'+owner+':pending-premium';
+  let awaiting=0;
+  try {
+    const saved=Number(sessionStorage.getItem(storageKey));
+    if (saved>Date.now() && saved<=Date.now()+600000) awaiting=saved;
+  } catch {}
+  function waitForPayment(value) {
+    awaiting=value ? Date.now()+600000 : 0;
+    try {
+      if (value) sessionStorage.setItem(storageKey,String(awaiting));
+      else sessionStorage.removeItem(storageKey);
+    } catch {}
+  }
+  const active = () => sameUser() && deadline>Date.now() && monotonicEnd>performance.now();
+  function publish(changes, purchased=false) {
+    info={...info,...changes};
+    const current=active();
+    const lost=lastActive && !current;
+    lastActive=current;
+    if (lost) {
+      bank.clear();
+      AFFIRMATION_PACKS.forEach((p,i)=>{p.phrases=previews[i].slice()});
+      window.dispatchEvent(new Event('mne-premium-off'));
+    }
+    window.dispatchEvent(new CustomEvent('mne-premium-change',{detail:{purchased:!!purchased && current}}));
+  }
+  async function post(suffix,body={}) {
+    if (!sameUser()) throw Error('session');
+    const abort=new AbortController();
+    const timeout=setTimeout(()=>abort.abort(),12500);
+    try {
+      const res=await fetch(url+suffix,{method:'POST',headers:{'Content-Type':'application/json'},
+        credentials:'omit',cache:'no-store',redirect:'error',signal:abort.signal,
+        body:JSON.stringify({initData:raw,account:owner,...body})});
+      if (!res.ok) {
+        if (res.status===429 && suffix==='/invoice') {
+          const reason=await res.json().catch(()=>({}));
+          if (reason?.code==='checkout_pending') throw Error('checkout_pending');
+          if (reason?.code==='rate_limit') throw Error('rate_limit');
+        }
+        throw Error('http '+res.status);
+      }
+      const data=await res.json();
+      if (data.owner!==owner || !sameUser()) throw Error('session');
+      return data;
+    } finally {clearTimeout(timeout)}
+  }
+  function armExpiry() {
+    clearTimeout(expiry);
+    if (!deadline) return;
+    // 30 дней превышают допустимую задержку одного setTimeout.
+    expiry=setTimeout(()=>{
+      if (active()) {armExpiry();return}
+      deadline=monotonicEnd=0;
+      publish({expiresAt:null,status:'loading',message:'Проверяем срок действия…'});
+      refresh();
+    },Math.max(1,Math.min(86400000,deadline-Date.now(),monotonicEnd-performance.now())));
+  }
+  function setAccess(data) {
+    if (typeof data.active!=='boolean'||data.price!==99||data.recurring!==false||
+        !Number.isSafeInteger(data.serverTime)) throw Error('offer');
+    if (data.active) {
+      const left=data.expiresAt-data.serverTime;
+      if (!Number.isSafeInteger(data.expiresAt)||left<=0||left>30*86400000 ||
+         !AFFIRMATION_PACKS.every(p=>Array.isArray(data.catalog?.[p.id])&&data.catalog[p.id].length===12&&
+          data.catalog[p.id].every(x=>typeof x==='string'&&x.trim()))) throw Error('catalog');
+      AFFIRMATION_PACKS.forEach(p=>{p.phrases=data.catalog[p.id].slice()});
+      deadline=Date.now()+left;
+      monotonicEnd=performance.now()+left;
+    } else deadline=monotonicEnd=0;
+    armExpiry();
+  }
+  function later(attempt) {
+    clearTimeout(retry);
+    if (document.hidden) return;
+    if (awaiting && attempt < 6) {
+      retry=setTimeout(()=>refresh(attempt+1),[900,1700,3200,5500,8500,12000][attempt]);
+    } else if (awaiting || active()) {
+      retry=setTimeout(()=>refresh(6),awaiting ? 60000 : 300000);
+    }
+  }
+  async function refresh(attempt=0, manual=false) {
+    if (!sameUser()) {
+      revision++;
+      deadline=monotonicEnd=0;
+      clearTimeout(expiry);clearTimeout(retry);
+      publish({status:'unavailable',enabled:false,expiresAt:null,message:'Откройте приложение из чата с ботом в Telegram.'});
+      return;
+    }
+    if (info.status==='paying') return;
+    if (checking) {refreshQueued=true;return;}
+    checking=true;
+    const token=++revision;
+    if (awaiting && awaiting<=Date.now()) waitForPayment(false);
+    if (manual || (!active() && !awaiting && info.status!=='ready')) {
+      publish({status:'loading',enabled:false,message:awaiting?'Проверяем оплату…':'Проверяем доступ…'});
+    }
+    try {
+      const reply=await post('');
+      if (revision!==token) return;
+      setAccess(reply);
+      const purchased=!!awaiting && reply.active;
+      if (reply.active) waitForPayment(false);
+      const allowed=reply.enabled===true && typeof app.openInvoice==='function';
+      publish({status:awaiting?'pending':'ready',enabled:allowed,expiresAt:reply.expiresAt,
+        message:awaiting?'Ждём подтверждения от Telegram. Повторно платить не нужно.':
+          !reply.enabled?(manual && !reply.active?'Активного премиума нет. Продажи пока закрыты.':'Продажи пока закрыты.'):!allowed?'Обновите Telegram для оплаты звёздами.':''},purchased);
+    } catch(e) {
+      if (revision!==token) return;
+      const sessionError=e.message==='session'||/^http (401|403)$/.test(e.message);
+      if (sessionError) deadline=monotonicEnd=0;
+      publish({status:awaiting?'pending':'error',enabled:false,message:sessionError?
+        'Откройте приложение заново из Telegram.':awaiting?'Проверим оплату, когда появится связь. Повторно платить не нужно.':
+        'Не удалось проверить доступ. Попробуйте ещё раз.'});
+    } finally {
+      checking=false;
+      if (refreshQueued) {refreshQueued=false;refresh();}
+      else if (revision===token) later(attempt);
+    }
+  }
+  async function buy(accepted) {
+    if (accepted!==true||info.status!=='ready'||!info.enabled||active()||awaiting||!sameUser()) return;
+    const token=++revision;
+    clearTimeout(retry);
+    publish({status:'paying',message:'Открываем счёт в Telegram…'});
+    try {
+      const bill=await post('/invoice',{accepted:true});
+      if (token!==revision) return;
+      if (typeof bill.url!=='string'||!/^https:\/\/t\.me\/(?:\$|invoice\/)[\w-]+$/.test(bill.url)) throw Error('url');
+      let closed=false;
+      function complete(status) {
+        if (closed || token!==revision) return;
+        closed=true;
+        clearTimeout(watchdog);
+        if (status==='paid'||status==='pending') {
+          waitForPayment(true);
+          publish({status:'pending',enabled:false,message:'Проверяем оплату. Повторно платить не нужно.'});
+          refresh();
+        } else {
+          publish({status:'ready',message:status==='cancelled'?'Оплата отменена.':'Оплата не прошла. Попробуйте ещё раз.'});
+        }
+      }
+      watchdog=setTimeout(()=>complete('pending'),180000);
+      app.openInvoice(bill.url,complete);
+    } catch(e) {
+      if (token!==revision) return;
+      clearTimeout(watchdog);
+      if (e.message==='rate_limit' || e.message==='http 429') {
+        publish({status:'error',enabled:false,message:e.message==='rate_limit'?
+          'Слишком много попыток. Подождите минуту и проверьте доступ.':
+          'Сейчас новый счёт недоступен. Если вы уже оплатили, проверьте доступ. Иначе попробуйте позже.'});
+      } else if (e.message==='http 409'||e.message==='checkout_pending') {
+        if (e.message==='checkout_pending') waitForPayment(true);
+        publish({status:'pending',enabled:false,message:'Проверяем предыдущую покупку…'});
+        refresh();
+      } else publish({status:'error',enabled:false,message:'Не удалось открыть счёт. Проверьте доступ и попробуйте снова.'});
+    }
+  }
+  async function recording(src) {
+    if (!active()) throw Error('premium');
+    const m=/^audio\/packs\/([a-z]+)\/((?:female|male)-(?:day|night))\//.exec(src);
+    if (!m) throw Error('asset');
+    const key=m[1]+':'+m[2];
+    if (!bank.has(key)) {
+      const request=post('/audio',{pack:m[1],voice:m[2]}).then(r=>r.files).catch(e=>{
+        if (bank.get(key)===request) bank.delete(key);
+        if (e.message==='http 403') refresh();
+        throw e;
+      });
+      bank.set(key,request);
+    }
+    const files=await bank.get(key);
+    if (!active()||typeof files?.[src]!=='string') throw Error('recording');
+    return Uint8Array.from(atob(files[src]),ch=>ch.charCodeAt(0)).buffer;
+  }
+  window.MnePremium={active,state:()=>({...info,active:active()}),buy,refresh:(manual=false)=>refresh(0,manual===true),recording};
+  function resume() {if(!document.hidden) refresh()}
+  document.addEventListener('visibilitychange',resume);
+  window.addEventListener('online',resume);
+  window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+  try { app?.onEvent?.('activated',resume) } catch {}
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',()=>refresh(),{once:true});
+  else refresh();
+})();

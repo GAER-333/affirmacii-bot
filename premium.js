@@ -13,6 +13,15 @@
   let info = {status:'loading', enabled:false, recurring:false, price:99, expiresAt:null, message:''};
   let revision=0, deadline=0, monotonicEnd=0, expiry, retry, watchdog, lastActive=false, checking=false, refreshQueued=false;
   const storageKey='mne:'+owner+':pending-premium';
+  const badgeKey='mne:'+owner+':premium-badge';
+  // Память об оформлении для следующего входа. На active() и каталог она не влияет.
+  function rememberBadge(value) {
+    if (!owner) return;
+    try {
+      if (value==null) localStorage.removeItem(badgeKey);
+      else if (sameUser()) localStorage.setItem(badgeKey,String(value));
+    } catch {}
+  }
   let awaiting=0, permanent=false, confirmingOwner=false;
   try {
     const saved=Number(sessionStorage.getItem(storageKey));
@@ -28,6 +37,7 @@
   const active = () => sameUser() && (permanent || (deadline>Date.now() && monotonicEnd>performance.now()));
   function publish(changes, purchased=false, ownerActivated=false) {
     info={...info,...changes};
+    if (info.status!=='loading') delete document.documentElement.dataset.premiumBoot;
     const current=active();
     const lost=lastActive && !current;
     lastActive=current;
@@ -66,6 +76,7 @@
     expiry=setTimeout(()=>{
       if (active()) {armExpiry();return}
       deadline=monotonicEnd=0;
+      rememberBadge(null);
       publish({expiresAt:null,status:'loading',message:'Проверяем срок действия…'});
       refresh();
     },Math.max(1,Math.min(86400000,deadline-Date.now(),monotonicEnd-performance.now())));
@@ -85,6 +96,7 @@
       monotonicEnd=lifetime ? 0 : performance.now()+left;
     } else deadline=monotonicEnd=0;
     permanent=lifetime;
+    rememberBadge(lifetime ? 'owner' : data.active ? deadline : 'free');
     armExpiry();
   }
   function later(attempt) {
@@ -100,6 +112,7 @@
     if (!sameUser()) {
       revision++;
       permanent=confirmingOwner=false;
+      rememberBadge(null);
       deadline=monotonicEnd=0;
       clearTimeout(expiry);clearTimeout(retry);
       publish({status:'unavailable',enabled:false,expiresAt:null,message:'Откройте приложение из чата с ботом в Telegram.'});
@@ -129,7 +142,7 @@
     } catch(e) {
       if (revision!==token) return;
       const sessionError=e.message==='session'||/^http (401|403)$/.test(e.message);
-      if (sessionError) {permanent=confirmingOwner=false;deadline=monotonicEnd=0;}
+      if (sessionError) {permanent=confirmingOwner=false;deadline=monotonicEnd=0;rememberBadge(null);}
       publish({status:awaiting?'pending':'error',enabled:false,message:sessionError?
         'Откройте приложение заново из Telegram.':awaiting?'Проверим оплату, когда появится связь. Повторно платить не нужно.':
         'Не удалось проверить доступ. Попробуйте ещё раз.'});

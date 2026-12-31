@@ -954,12 +954,19 @@ html.pr-open .mp-body { overflow:hidden; }
 .mp-letter-read { overflow-wrap:anywhere; }
 .mp-btn:disabled { opacity:.65; }
 
-#premiumOpen .premium-active, #premiumOpen.is-active .perks { display:none; }
-#premiumOpen.is-active {
+/* Сохраняем размеры кнопки и её прежний вид до первого ответа сервера. */
+#premiumOpen .premium-active, #premiumOpen.is-active .perks,
+[data-premium-boot] #premiumOpen .perks { display:none; }
+[data-premium-boot="waiting"] #premiumOpen {
+  color:#f5e1be; border-color:#aa96744a; background:#27273857; box-shadow:none;
+}
+[data-premium-boot="waiting"] #premiumOpen .arrow { margin-left:auto; }
+[data-premium-boot="gold"] #premiumOpen, #premiumOpen.is-active {
   background:linear-gradient(110deg,#3b3023,#211d18);
   color:#ffe0a6; border-color:#96754d;
   box-shadow:inset 0 1px #ffffff0d,0 3px 18px #ffc76914;
 }
+[data-premium-boot="gold"] #premiumOpen .premium-active,
 #premiumOpen.is-active .premium-active {
   display:flex; align-items:center; gap:6px; margin-left:auto;
   font-size:.82rem; font-weight:600;

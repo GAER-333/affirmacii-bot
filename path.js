@@ -26,6 +26,7 @@
   var today = function () { return ymd(new Date()); };
 
   var billing = window.MnePremium;
+  if (!billing && document.documentElement.dataset) delete document.documentElement.dataset.premiumBoot;
   var demo = !billing && !tg && location.protocol === 'file:';
   var premium = function () { return demo ? !!get(premiumKey, 0) : !!billing && billing.active(); };
   var demoBadge = screen.querySelector('.mp-demo');

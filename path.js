@@ -677,6 +677,18 @@
 
   // The dialog stays independent of both the document and the My Path scroller.
   var premiumPage, sheetTimer, drag;
+  function updatePhoneInset() {
+    // На некоторых Samsung в полноэкранном режиме Telegram сообщает нулевой отступ.
+    var android = tg && tg.platform === 'android' && (tg.isFullscreen ||
+      (tg.contentSafeAreaInset && tg.contentSafeAreaInset.top > 0));
+    sheet.classList.toggle('pr-android', !!android);
+  }
+  if (tg && tg.onEvent) {
+    try {
+      tg.onEvent('fullscreenChanged', updatePhoneInset);
+      tg.onEvent('contentSafeAreaChanged', updatePhoneInset);
+    } catch (_) {}
+  }
   function lockPremium() {
     if (premiumPage) return;
     var home = document.querySelector('.wrap');
@@ -706,7 +718,7 @@
     clearTimeout(sheetTimer);
     if (!screen.classList.contains('open') && tg && tg.BackButton) {try {tg.BackButton.offClick(sheetClose); tg.BackButton.onClick(sheetClose); tg.BackButton.show();} catch (_) {}}
     if (drag) resetDrag();
-    if (isPremium) lockPremium(); else unlockPremium();
+    if (isPremium) { updatePhoneInset(); lockPremium(); } else unlockPremium();
     sheet.classList.remove('exit-up');
     sheet.classList.toggle('premium-mode', !!isPremium);
     var top = isPremium ? '<div class="pr-tools">' +
@@ -715,6 +727,7 @@
       '<div class="sk-grip"></div>';
     panel.innerHTML = top + html;
     panel.classList.remove('pr-scrolled');
+    panel.style.setProperty('--pr-scroll','0');
     sheet.hidden = false;
     panel.scrollTop = 0;
     void sheet.offsetWidth;
@@ -738,39 +751,62 @@
     }, 310);
   }
   panel.addEventListener('scroll', function () {
-    if (premiumPage) panel.classList.toggle('pr-scrolled', panel.scrollTop > 3);
+    if (!premiumPage) return;
+    panel.classList.toggle('pr-scrolled', panel.scrollTop > 3);
+    panel.style.setProperty('--pr-scroll', Math.max(0, Math.min(1, panel.scrollTop / 38)));
   }, {passive:true});
-  // Start a drag only on the handle. The artwork, list and terms retain native scrolling.
+  // Вся верхняя полоса, кроме крестика, тянет окно. Список прокручивается как обычно.
   function resetDrag() {
     drag = null;
     panel.classList.remove('pr-dragging');
+    sheet.classList.remove('pr-tracking');
     panel.style.removeProperty('--pr-drag');
+    sheet.style.removeProperty('--pr-opacity');
   }
   panel.addEventListener('pointerdown', function(e) {
-    var grip = e.target.closest('.pr-grip');
-    if (!grip || !premiumPage || !e.isPrimary || e.button !== 0 || drag) return;
-    drag = {id:e.pointerId, grip:grip, x:e.clientX, y:e.clientY, t:e.timeStamp, moved:false};
-    grip.setPointerCapture(e.pointerId);
+    var bar = e.target.closest('.pr-tools');
+    if (!bar || e.target.closest('.premium-close') || !premiumPage || !e.isPrimary || e.button !== 0 || drag) return;
+    bar.removeEventListener('click',suppressDragClick,true);
+    var rect = panel.getBoundingClientRect();
+    var offset = rect.bottom - sheet.getBoundingClientRect().bottom;
+    drag = {id:e.pointerId, bar:bar, x:e.clientX, y:e.clientY, offset:offset, height:rect.height,
+      last:e.clientY, time:e.timeStamp, velocity:0, moved:false};
+    e.target.setPointerCapture(e.pointerId);
   });
   panel.addEventListener('pointermove', function(e) {
     if (!drag || drag.id !== e.pointerId) return;
     var dy = e.clientY - drag.y;
-    if (Math.abs(dy) < 5 && Math.abs(e.clientX - drag.x) < 5 && !drag.moved) return;
-    drag.moved = true;
-    panel.classList.add('pr-dragging');
-    panel.style.setProperty('--pr-drag', Math.max(-36, Math.min(115,dy * .65)) + 'px');
+    if (Math.abs(dy) < 4 && Math.abs(e.clientX - drag.x) < 4 && !drag.moved) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      panel.classList.add('pr-dragging');
+      sheet.classList.add('pr-tracking');
+    }
+    var dt = e.timeStamp - drag.time;
+    if (dt > 0) {
+      var speed = (e.clientY - drag.last) / dt;
+      drag.velocity = dt > 100 ? speed : .4 * drag.velocity + .6 * speed;
+      drag.last = e.clientY;
+      drag.time = e.timeStamp;
+    }
+    var y = dy + drag.offset;
+    panel.style.setProperty('--pr-drag', y + 'px');
+    var travel = y < 0 ? sheet.clientHeight : drag.height;
+    sheet.style.setProperty('--pr-opacity', Math.max(0, 1 - Math.abs(y) / travel));
   });
   panel.addEventListener('pointerup', function(e) {
     if (!drag || drag.id !== e.pointerId) return;
     var dy = e.clientY - drag.y, distance = Math.abs(dy);
-    if (drag.moved || distance >= 5) {
-      // A short drag that snaps back must not turn into a tap on the close button.
-      drag.grip.addEventListener('click', suppressDragClick, {once:true, capture:true});
-      var grip = drag.grip;
-      setTimeout(function(){grip.removeEventListener('click',suppressDragClick,true);},350);
+    if (drag.moved || distance >= 4) {
+      var bar = drag.bar;
+      bar.addEventListener('click', suppressDragClick, {once:true, capture:true});
+      setTimeout(function(){bar.removeEventListener('click',suppressDragClick,true);},350);
     }
-    if (distance > Math.abs(e.clientX - drag.x) &&
-        (distance >= 32 || (distance >= 17 && e.timeStamp - drag.t < 220))) {
+    var velocity = e.timeStamp - drag.time < 100 ? drag.velocity : 0;
+    var fast = distance >= 20 && velocity * Math.sign(dy) > .36;
+    // Над ручкой мало места, поэтому для движения вверх порог короче.
+    var threshold = dy < 0 ? Math.min(42, Math.max(22, drag.y * .44)) : Math.min(94, drag.height * .14);
+    if (distance > Math.abs(e.clientX - drag.x) && (distance >= threshold || fast)) {
       sheetClose(dy < 0);
     } else resetDrag();
   });

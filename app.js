@@ -103,12 +103,21 @@
     packHidden[p.id] = Array.isArray(ids) ? ids.filter(Number.isInteger) : [];
   });
   var pack = createPackPicker(function (selected) {
-    stopPlayback();
+    // При смене темы оставляем музыку и таймер на их текущей позиции.
+    // При отзыве доступа или выходе из тем полностью останавливаем платный звук.
+    var switching = pack && selected && state.mode !== 'stopped';
+    if (switching) {
+      cancelVoice();
+      resumeFrom = null;
+      state.currentIndex = null;
+      state.phase = 'voice';
+    } else stopPlayback();
     pack = selected;
     if (shuffleOn && !shuffleOrder[orderGroup()]) reshuffle();
     els.statusMsg.textContent = '';
     haptic('select');
     renderSet(); renderPlayback(); prefetchMusic();
+    if (switching && state.mode === 'playing') playFrom(0);
     if (!pack) ensureCustom();
   });
   function orderGroup() { return pack ? pack.id : state.time; }
@@ -257,7 +266,7 @@
           savePref(key, last);
           renderSet(); renderPlayback();
           if (key === 'affirmations-custom') ensureCustom();
-          if (state.mode === 'playing') replanVoice();
+          if (!pack && state.mode === 'playing') replanVoice();
         }
         if (last === JSON.stringify(remote)) clearPending();
       }
@@ -603,7 +612,7 @@
         loadTrack(state.time, 0);
       }
       playlist().forEach(function (item) { if (!item.custom) resolveVoice(item, voiceRate); });
-    }, 1200);
+    }, pack ? 80 : 1200);
   }
 
   // --- Ползунок переключателя ---
@@ -745,13 +754,13 @@
 
   function decodeVoice(src) {
     if (!decodedVoice[src]) {
-      var bytes = src.indexOf('audio/packs/') === 0
-        ? window.MnePremium.recording(src)
+      var decode = function (data) { return audioCtx().decodeAudioData(data); };
+      decodedVoice[src] = src.indexOf('audio/packs/') === 0
+        ? window.MnePremium.recording(src, decode)
         : fetch(src).then(function (r) {
             if (!r.ok) throw new Error('нет файла');
             return r.arrayBuffer();
-          });
-      decodedVoice[src] = bytes.then(function (data) { return audioCtx().decodeAudioData(data); });
+          }).then(decode);
     }
     return decodedVoice[src];
   }
@@ -896,11 +905,11 @@
   // Готовность изменилась: обновить метки и, если играет, включить фразу в очередь
   var customReplanId = null;
   function customChanged() {
-    if (els.listCard.querySelector('.edit-input')) return;
+    if (pack || els.listCard.querySelector('.edit-input')) return;
     renderSet();
     renderPlayback();
     clearTimeout(customReplanId);
-    customReplanId = setTimeout(function () { if (state.mode === 'playing') replanVoice(); }, 400);
+    customReplanId = setTimeout(function () { if (!pack && state.mode === 'playing') replanVoice(); }, 400);
   }
 
   var customToldCodes = {};
@@ -1148,6 +1157,8 @@
 
   function cancelVoice() {
     session++;
+    if (preparingVoice && els.statusMsg.textContent === 'Загружаем озвучку…') els.statusMsg.textContent = '';
+    preparingVoice = false;
     if (voiceEl) voiceEl.pause();
     if (startCheckId) { clearTimeout(startCheckId); startCheckId = null; }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -1231,7 +1242,7 @@
   //  — музыка — заранее приглушённые версии треков (audio/music-ios), ползунка «Музыка» нет.
   function mediaMode() { return (isAndroid || isIOS) && (!pack || !!recordedPack(voiceGender,state.time)); }
   var mv = null;                 // склеенный голос: { key, url, segs: [{ i, start, end }] }
-  var voiceEl = null, musicEl = null;
+  var voiceEl = null, musicEl = null, preparingVoice = false;
 
   function ensureMediaEls() {
     if (voiceEl) return;
@@ -1254,14 +1265,16 @@
   // Склеиваем фразы: фраза, пауза, фраза, пауза… Громкость наборов выравниваем сразу
   function buildVoiceTrack(items) {
     var key = mediaKey(items);
-    if (mv && mv.key === key) return Promise.resolve(mv);
+    if (mv && mv.key === key && !mv.incomplete) return Promise.resolve(mv);
     var rate = voiceRate, requested = session;
     return Promise.all(items.map(function (it) {
       return resolveVoice(it, rate).then(function (v) { return v && v.buffer ? v : null; });
     })).then(function (vs) {
-      if (requested !== session || vs.some(function (v, i) {
+      if (requested !== session) return null;
+      var incomplete = vs.some(function (v, i) {
         return !v && !items[i].hidden && !items[i].custom;
-      })) return null;
+      });
+      if (incomplete && !pack) return null;
       var sr = 0;
       vs.forEach(function (v) { if (v && !sr) sr = v.buffer.sampleRate; });
       if (!sr) return null;
@@ -1280,7 +1293,7 @@
       });
       var old = mv;
       mv = {
-        key: key, segs: segs,
+        key: key, segs: segs, incomplete: incomplete,
         url: URL.createObjectURL(encodeWav({
           numberOfChannels: 1, sampleRate: sr, length: total,
           getChannelData: function () { return data; },
@@ -1306,6 +1319,8 @@
     state.phase = 'voice';
     renderPlayback();
     var my = session;
+    preparingVoice = true;
+    if (pack) els.statusMsg.textContent = 'Загружаем озвучку…';
     buildVoiceTrack(items).then(function (track) {
       if (my !== session || state.mode !== 'playing') return;
       if (!track || !track.segs.length) {
@@ -1315,15 +1330,20 @@
         } else voiceLoadError();
         return;
       }
+      if (pack) els.statusMsg.textContent = track.incomplete
+        ? 'Часть записей недоступна. Слушаем загруженные фразы.' : '';
       var seg = track.segs.filter(function (s) { return s.i >= i; })[0] || track.segs[0];
       var at = seg.start + (seg.i === i ? (offset || 0) : 0);
       if (voiceEl.src !== track.url) voiceEl.src = track.url;
       voiceEl.volume = Math.min(1, voiceGain());
       var go = function () {
-        if (my !== session) return;
+        if (my !== session || state.mode !== 'playing' || voiceEl.src !== track.url) return;
+        preparingVoice = false;
         try { voiceEl.currentTime = at; } catch (e) {}
         var p = voiceEl.play();
-        if (p && p.catch) p.catch(playFailed);
+        if (p && p.catch) p.catch(function (err) {
+          if (my === session) playFailed(err);
+        });
       };
       if (voiceEl.readyState >= 1) go(); else voiceEl.addEventListener('loadedmetadata', go, { once: true });
     }, function () { if (my === session && state.mode === 'playing') voiceLoadError(); });
@@ -1331,7 +1351,7 @@
 
   // Какая фраза звучит — по положению в склеенной дорожке
   function voiceNowMedia() {
-    if (!mv || !voiceEl || voiceEl.src !== mv.url) return null;
+    if (preparingVoice || !mv || !voiceEl || voiceEl.src !== mv.url) return null;
     var t = voiceEl.currentTime, cur = mv.segs[0];
     mv.segs.forEach(function (s) { if (s.start <= t) cur = s; });
     return { i: cur.i, phase: t < cur.end ? 'voice' : 'gap', node: null };
@@ -1738,11 +1758,13 @@
     startCarrier();
     if (mediaMode()) {
       ensureMediaEls();
-      // Склеенная дорожка готовится долю секунды — iPhone к тому времени уже «забудет» нажатие.
-      // Поэтому прямо в нажатии запускаем плеер голоса с короткой тишиной: дальше ему можно звучать.
-      if (isIOS && !voiceEl.src) {
+      // Загрузка голоса в Telegram может занять несколько секунд. Подготавливаем
+      // аудиоэлемент на самом нажатии, пока WebView разрешает запуск.
+      if ((isIOS || (isAndroid && pack)) && !voiceEl.src) {
         voiceEl.src = URL.createObjectURL(encodeWav({ numberOfChannels: 1, sampleRate: 8000, length: 800,
           getChannelData: function () { return new Float32Array(800); } }));
+        var primer = voiceEl.src;
+        voiceEl.addEventListener('emptied', function () { URL.revokeObjectURL(primer); }, {once:true});
         var up = voiceEl.play();
         if (up && up.catch) up.catch(function () {});
       }
@@ -2134,7 +2156,7 @@
     if (sleep.intervalId) tickSleep();
     if (state.mode !== 'playing') return;
     if (carrier && carrier.paused) startCarrier();
-    if (mediaMode() && voiceEl && voiceEl.paused && voiceEl.src) voiceEl.play().catch(function () {});
+    if (!preparingVoice && mediaMode() && voiceEl && voiceEl.paused && voiceEl.src) voiceEl.play().catch(function () {});
     if (mediaMode() && musicEl && musicEl.paused && musicEl.src) playMusicEl();
     topUp();
     refreshNow();

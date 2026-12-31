@@ -203,22 +203,33 @@
       } else publish({status:'error',enabled:false,message:'Не удалось открыть счёт. Проверьте доступ и попробуйте снова.'});
     }
   }
-  async function recording(src) {
-    if (!active()) throw Error('premium');
+  // Один запрос на голос и тему. Если ответ повреждён, все фразы делят одну повторную загрузку.
+  async function recording(src,decode) {
     const m=/^audio\/packs\/([a-z]+)\/((?:female|male)-(?:day|night))\//.exec(src);
     if (!m) throw Error('asset');
     const key=m[1]+':'+m[2];
-    if (!bank.has(key)) {
-      const request=post('/audio',{pack:m[1],voice:m[2]}).then(r=>r.files).catch(e=>{
-        if (bank.get(key)===request) bank.delete(key);
-        if (e.message==='http 403') refresh();
-        throw e;
-      });
-      bank.set(key,request);
+    for (let attempt=0;attempt<2;attempt++) {
+      if (!active()) throw Error('premium');
+      if (!bank.has(key)) bank.set(key,post('/audio',{pack:m[1],voice:m[2]}).then(r=>r.files));
+      const request=bank.get(key);
+      try {
+        const files=await request;
+        if (!active()) throw Error('premium');
+        const encoded=files?.[src];
+        if (typeof encoded!=='string'||!encoded) throw Error('recording');
+        const raw=atob(encoded), bytes=new Uint8Array(raw.length);
+        for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+        const result=decode ? await decode(bytes.buffer) : bytes.buffer;
+        if (!active()) throw Error('premium');
+        return result;
+      } catch (e) {
+        const current=bank.get(key)===request;
+        if (current) bank.delete(key);
+        if (current && /^http (401|403)$/.test(e.message)) refresh();
+        if (attempt || !active() || /^(session|premium|http 4)/.test(e.message)) throw e;
+        await new Promise(resolve=>setTimeout(resolve,300));
+      }
     }
-    const files=await bank.get(key);
-    if (!active()||typeof files?.[src]!=='string') throw Error('recording');
-    return Uint8Array.from(atob(files[src]),ch=>ch.charCodeAt(0)).buffer;
   }
   window.MnePremium={active,state:()=>({...info,active:active(),permanent:permanent && active()}),buy,claimOwner,refresh:(manual=false)=>refresh(0,manual===true),recording};
   function resume() {if(!document.hidden) refresh()}

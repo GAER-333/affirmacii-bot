@@ -1,13 +1,44 @@
-(function () {
+(function (Tone) {
   // Звук готовится крупными порциями (latencyHint: 'playback'): кнопки реагируют на доли секунды
   // медленнее — для аффирмаций это незаметно, зато звук не рвётся и не хрипит, когда телефон
   // в фоне урезает приложению ресурсы.
-  try { Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.2 })); } catch (e) {}
+  // Если библиотека не загрузилась, играем готовые записи через Web Audio.
+  // Интерфейс совпадает с тем, который используется в автономном демо.
+  function nativeAudio() {
+    var AudioEngine = window.AudioContext || window.webkitAudioContext;
+    if (!AudioEngine) return null;
+    var context = new AudioEngine({ latencyHint: 'playback' });
+    function Track() {}
+    Track.prototype.load = async function (url) {
+      var response = await fetch(url);
+      if (!response.ok) throw new Error('audio ' + response.status);
+      var buffer = await context.decodeAudioData(await response.arrayBuffer());
+      return { get: function () { return buffer; } };
+    };
+    return {
+      getContext: function () { return { rawContext: context }; },
+      start: function () { return context.resume(); },
+      dbToGain: function (db) { return Math.pow(10, db / 20); },
+      ToneAudioBuffer: Track
+    };
+  }
+  if (!Tone) {
+    try { Tone = nativeAudio(); } catch (_) { Tone = null; }
+  } else if (Tone.setContext) {
+    try { Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.2 })); } catch (_) {}
+  }
 
   // --- Telegram Mini App ---
   // Если страница открыта внутри Telegram, tg.initData не пустой; в обычном браузере — пустой.
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var inTelegram = !!(tg && tg.initData);
+  // Telegram CloudStorage уже разделён по пользователям. В браузере отделяем
+  // данные аккаунта от старых общих ключей и автономного демо.
+  var owner = inTelegram && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id;
+  var prefix = inTelegram ? 'mne:' + (owner || ('session-' + Date.now())) + ':' : '';
+  function localKey(key) { return prefix + key; }
+  window.MneKey = localKey;
+
 
   if (inTelegram) {
     tg.ready();   // сообщаем Telegram, что приложение загрузилось (убирает лоадер)
@@ -65,6 +96,22 @@
   var state = { time: timeByClock(), mode: 'stopped', currentIndex: null, phase: 'voice' };
   // Номер «сеанса». Растёт при каждой смене фразы, паузе и остановке —
   // так запоздалые события от прошлой фразы просто игнорируются.
+  var packHidden = {};
+  AFFIRMATION_PACKS.forEach(function (p) {
+    var ids;
+    try { ids=JSON.parse(loadPref('hidden-pack-'+p.id, '[]')); } catch (_) {}
+    packHidden[p.id] = Array.isArray(ids) ? ids.filter(Number.isInteger) : [];
+  });
+  var pack = createPackPicker(function (selected) {
+    stopPlayback();
+    pack = selected;
+    if (shuffleOn && !shuffleOrder[orderGroup()]) reshuffle();
+    els.statusMsg.textContent = '';
+    haptic('select');
+    renderSet(); renderPlayback(); prefetchMusic();
+    if (!pack) ensureCustom();
+  });
+  function orderGroup() { return pack ? pack.id : state.time; }
   var session = 0;
   var startCheckId = null, resumeIntervalId = null;
 
@@ -108,87 +155,156 @@
     var d = document.createElement('div'); d.textContent = s; return d.innerHTML;
   }
   function loadPref(key, fallback) {
-    try { var v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; }
+    try { var v = localStorage.getItem(localKey(key)); return v === null ? fallback : v; } catch (e) { return fallback; }
   }
-  function savePref(key, value) { try { localStorage.setItem(key, String(value)); } catch (e) {} }
+  function savePref(key, value) { try { localStorage.setItem(localKey(key), String(value)); } catch (e) {} }
 
   // --- Свои фразы пользователя ---
   // Хранятся отдельно для каждого времени суток.
   // localStorage — память браузера на этом устройстве.
   // Telegram CloudStorage — облако Telegram: фразы видны на всех устройствах пользователя.
-  var CUSTOM_KEY = 'affirmations-custom';
-  var cloud = inTelegram && tg.CloudStorage && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : null;
-  var custom = { morning: [], day: [], night: [] };
+  // Локальное имя включает аккаунт. В Telegram оставляем прежние ключи.
+  var cloud = owner && tg.CloudStorage && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : null;
+  function emptyGroups() { return { morning: [], day: [], night: [] }; }
 
-  function parseCustom(json) {
-    try {
-      var o = JSON.parse(json);
-      if (!o || typeof o !== 'object') return;
-      TIMES.forEach(function (t) {
-        if (Array.isArray(o[t])) custom[t] = o[t].filter(function (s) { return typeof s === 'string'; });
+  // Если человек успел изменить список до ответа, применяем только его
+  // добавления и удаления поверх данных Telegram. Повторяющиеся фразы допустимы.
+  function mergeLists(base, local, remote) {
+    var merged = emptyGroups();
+    TIMES.forEach(function (t) {
+      if (JSON.stringify(base[t]) === JSON.stringify(remote[t])) {
+        merged[t] = local[t].slice();
+        return;
+      }
+      var removed = base[t].slice(), added = [];
+      local[t].forEach(function (x) {
+        var i = removed.indexOf(x);
+        if (i < 0) added.push(x); else removed.splice(i, 1);
       });
-    } catch (e) {}
+      var result = remote[t].slice();
+      removed.forEach(function (x) {
+        var i = result.indexOf(x);
+        if (i >= 0) result.splice(i, 1);
+      });
+      // При повторной отправке локальное добавление могло уже попасть в облако.
+      var extra = result.slice();
+      base[t].forEach(function (x) {
+        var i = extra.indexOf(x);
+        if (i >= 0) extra.splice(i, 1);
+      });
+      added.forEach(function (x) {
+        var i = extra.indexOf(x);
+        if (i < 0) result.push(x); else extra.splice(i, 1);
+      });
+      merged[t] = result;
+    });
+    return merged;
   }
-  try { var saved = localStorage.getItem(CUSTOM_KEY); if (saved) parseCustom(saved); } catch (e) {}
 
-  function persistCustom() {
-    var json = JSON.stringify(custom);
-    try { localStorage.setItem(CUSTOM_KEY, json); } catch (e) {}
-    // У CloudStorage лимит 4096 символов на значение
-    if (cloud && json.length <= 4096) { try { cloud.setItem(CUSTOM_KEY, json); } catch (e) {} }
-  }
-
-  if (cloud) {
-    try {
-      cloud.getItem(CUSTOM_KEY, function (err, value) {
-        if (err || !value || state.mode !== 'stopped') return;
-        parseCustom(value);
-        renderSet(); renderPlayback();
-        ensureCustom();
-      });
-    } catch (e) {}
-  }
-
-  // --- Скрытые готовые фразы ---
-  // Номера готовых фраз, которые пользователь убрал из прослушивания, — отдельно для каждого времени суток.
-  // Скрытая фраза остаётся в списке (бледной), её можно вернуть. При воспроизведении она пропускается
-  // тем же способом, что и своя фраза, пока озвучивается, — порядок фраз не меняется.
-  var HIDDEN_KEY = 'affirmations-hidden';
-  var hidden = { morning: [], day: [], night: [] };
-  function parseHidden(json) {
-    try {
-      var o = JSON.parse(json);
-      if (!o || typeof o !== 'object') return;
-      TIMES.forEach(function (t) {
-        if (Array.isArray(o[t])) hidden[t] = o[t].filter(function (n) { return typeof n === 'number'; });
-      });
-    } catch (e) {}
-  }
-  try { var savedHidden = localStorage.getItem(HIDDEN_KEY); if (savedHidden) parseHidden(savedHidden); } catch (e) {}
-  function persistHidden() {
-    var json = JSON.stringify(hidden);
-    try { localStorage.setItem(HIDDEN_KEY, json); } catch (e) {}
-    if (cloud) { try { cloud.setItem(HIDDEN_KEY, json); } catch (e) {} }
-  }
-  if (cloud) {
-    try {
-      cloud.getItem(HIDDEN_KEY, function (err, value) {
-        if (err || !value || state.mode !== 'stopped') return;
-        parseHidden(value);
-        renderSet(); renderPlayback();
-      });
-    } catch (e) {}
-  }
-  function toggleHidden(i) {
-    var list = hidden[state.time], at = list.indexOf(i);
-    if (at >= 0) list.splice(at, 1); else list.push(i);
-    persistHidden();
-    haptic('light');
-    renderSet(); renderPlayback();
-    if (state.mode === 'playing') {
-      if (!hasPlayable()) { stopPlayback(); els.statusMsg.textContent = 'Все фразы скрыты — верните хотя бы одну.'; }
-      else replanVoice(); // текущая фраза дозвучит, дальше — без скрытой
+  var afterEdit = [];
+  function savedGroups(key, valid) {
+    function parse(json) {
+      try {
+        var value = JSON.parse(json), groups = emptyGroups();
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        TIMES.forEach(function (t) {
+          if (Array.isArray(value[t])) groups[t] = value[t].filter(valid);
+        });
+        return groups;
+      } catch (_) { return null; }
     }
+    var data = parse(loadPref(key, '')) || emptyGroups();
+    var pendingKey = key + '-pending';
+    var base = parse(loadPref(pendingKey, ''));
+    var last = JSON.stringify(data), loaded = false, reading = false, writing = false;
+
+    function clearPending() {
+      base = null;
+      try { localStorage.removeItem(localKey(pendingKey)); } catch (_) {}
+    }
+    function send() {
+      if (!cloud || !base || !loaded || writing) return;
+      var json = JSON.stringify(data);
+      if (json.length > 4096) {
+        els.statusMsg.textContent = 'Список слишком длинный для Telegram. Изменения остались на этом устройстве.';
+        return;
+      }
+      writing = true;
+      try {
+        cloud.setItem(key, json, function (err, ok) {
+          writing = false;
+          if (err || ok === false) { loaded = false; return; }
+          if (last === json) clearPending();
+          else {
+            base = parse(json);
+            savePref(pendingKey, json);
+            send();
+          }
+        });
+      } catch (_) { writing = loaded = false; }
+    }
+    function receive(err, value) {
+      reading = false;
+      if (err) return;
+      var remote = value ? parse(value) : null;
+      if (value && !remote) return;
+      loaded = true;
+      if (remote) {
+        var merged = base ? mergeLists(base, data, remote) : remote;
+        if (JSON.stringify(merged) !== last) {
+          TIMES.forEach(function (t) { data[t] = merged[t]; });
+          last = JSON.stringify(data);
+          savePref(key, last);
+          renderSet(); renderPlayback();
+          if (key === 'affirmations-custom') ensureCustom();
+          if (state.mode === 'playing') replanVoice();
+        }
+        if (last === JSON.stringify(remote)) clearPending();
+      }
+      send();
+    }
+    function readCloud() {
+      if (!cloud || reading || writing) return;
+      loaded = false;
+      reading = true;
+      try {
+        cloud.getItem(key, function (err, value) {
+          var editor = els.listCard.querySelector('.edit-input');
+          if (editor) afterEdit.push(function () { receive(err, value); });
+          else receive(err, value);
+        });
+      } catch (_) { reading = false; }
+    }
+    function persist() {
+      if (cloud && !base) {
+        base = parse(last);
+        savePref(pendingKey, last);
+      }
+      last = JSON.stringify(data);
+      savePref(key, last);
+      if (!loaded) readCloud(); else send();
+    }
+    if (cloud) {
+      window.addEventListener('online', readCloud);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && (!loaded || base)) readCloud();
+      });
+    }
+    return {data:data, persist:persist, load:readCloud};
+  }
+
+  var own = savedGroups('affirmations-custom', function (s) { return typeof s === 'string'; });
+  var muted = savedGroups('affirmations-hidden', function (i) { return Number.isInteger(i) && i >= 0; });
+  var custom = own.data, persistCustom = own.persist;
+  var hidden = muted.data, persistHidden = muted.persist;
+  function toggleHidden(i) {
+    var list = pack ? packHidden[pack.id] : hidden[state.time], at = list.indexOf(i);
+    if (at >= 0) list.splice(at, 1); else list.push(i);
+    if (pack) savePref('hidden-pack-'+pack.id, JSON.stringify(list)); else persistHidden();
+    haptic('light');
+    if (state.currentIndex !== null && state.mode !== 'playing' && playlist()[state.currentIndex]?.hidden) stopPlayback();
+    renderSet(); renderPlayback();
+    if (state.mode === 'playing') replanVoice();
   }
   function hasPlayable() { return playlist().some(function (it) { return !it.hidden; }); }
   // Ближайшая не скрытая фраза от i в сторону dir (1 — вперёд, -1 — назад); -1, если таких нет
@@ -202,10 +318,23 @@
   }
 
   // Плейлист текущего времени суток: сначала готовые фразы (с mp3), потом свои (озвучка Яндекса).
-  // srcs — файлы озвучки по порядку предпочтения: сначала выбранный голос, потом другой.
+  // Для готовых фраз используем только выбранный голос.
+  function recordedPack(gender, time) {
+    var files = pack && window.PACK_VOICES && window.PACK_VOICES[pack.id];
+    if (!files) return null;
+    var list = (time === 'night' && files[gender+'-night']) || files[gender+'-day'];
+    return list && list.length === pack.phrases.length ? list : null;
+  }
   function playlist() {
     var t = state.time;
-    var order = [voiceGender].concat(VOICES.filter(function (v) { return v !== voiceGender; }));
+    var order = [voiceGender];
+    if (pack) {
+      var sources = order.map(function(g){return recordedPack(g,t);}).filter(Boolean);
+      var themed = pack.phrases.map(function (text, i) {
+        return {text: text, srcs: sources.map(function(files){return files[i];}), custom: false, pi:i, hidden:packHidden[pack.id].indexOf(i)>=0};
+      });
+      return shuffleOn ? arrange(themed, pack.id) : themed;
+    }
     var items = AFFIRMATIONS[t].phrases.map(function (p, i) {
       return { text: p, srcs: order.map(function (g) { return voicePath(g, t, i); }), custom: false, pi: i, hidden: hidden[t].indexOf(i) >= 0 };
     }).concat(custom[t].map(function (p, i) {
@@ -218,7 +347,7 @@
   // «Вперемешку» просто переставляет фразы в самом списке, а играет приложение его как обычно — сверху
   // вниз. Сам механизм воспроизведения (очередь, фон, дорожка Android) не меняется.
   // Новый случайный порядок — при каждом нажатии «Слушать» с начала и при включении «Вперемешку».
-  var ORDER_KEY = 'affirmations-order';
+  var ORDER_KEY = localKey('affirmations-order');
   var shuffleOn = loadPref('affirmations-shuffle', '0') === '1';
   var shuffleOrder = {};
   try { shuffleOrder = JSON.parse(localStorage.getItem(ORDER_KEY) || '{}') || {}; } catch (e) { shuffleOrder = {}; }
@@ -238,7 +367,7 @@
     }).map(function (x) { return x.it; });
   }
   function reshuffle() {
-    var t = state.time, was = shuffleOn;
+    var t = orderGroup(), was = shuffleOn;
     shuffleOn = false;
     var keys = playlist().map(itemKey); // естественный порядок
     shuffleOn = was;
@@ -272,10 +401,27 @@
   els.addBtn.addEventListener('click', addPhrase);
   els.input.addEventListener('keydown', function (e) { if (e.key === 'Enter') addPhrase(); });
 
+  var clearDialog = document.getElementById('clearPhrases'), clearSelection;
   els.clearBtn.addEventListener('click', function () {
+    if (pack || !custom[state.time].length) return;
+    clearSelection = { time:state.time, phrases:JSON.stringify(custom[state.time]) };
+    document.getElementById('clearInfo').textContent =
+      'Будут удалены все ваши фразы из раздела «' + AFFIRMATIONS[state.time].label + '». В других разделах они останутся.';
+    clearDialog.showModal();
+  });
+  document.getElementById('keepCustom').addEventListener('click', function () { clearDialog.close(); });
+  document.getElementById('removeCustom').addEventListener('click', function () {
+    clearDialog.close();
+    if (!clearSelection || pack || clearSelection.time !== state.time ||
+        clearSelection.phrases !== JSON.stringify(custom[state.time])) {
+      els.statusMsg.textContent = 'Список изменился. Проверьте фразы перед удалением.';
+      return;
+    }
+    clearSelection = null;
     stopPlayback();
     custom[state.time] = [];
     persistCustom(); renderSet(); renderPlayback();
+    els.input.focus({preventScroll:true});
   });
 
   // --- Отрисовка ---
@@ -293,8 +439,8 @@
   function renderSet() {
     var set = AFFIRMATIONS[state.time];
     var items = playlist();
-    els.title.textContent = set.title;
-    els.subtitle.textContent = set.subtitle;
+    els.title.textContent = pack ? pack.name : set.title;
+    els.subtitle.textContent = pack ? pack.hint : set.subtitle;
     els.input.placeholder = INPUT_HINT[state.time];
     els.clearBtn.hidden = custom[state.time].length === 0;
     els.listCard.innerHTML = items.map(function (item, i) {
@@ -318,7 +464,9 @@
     var hasCurrent = state.currentIndex !== null && !!items[state.currentIndex];
     var playing = state.mode === 'playing';
 
-    els.statusText.textContent = playing ? 'Звучит сейчас' : state.mode === 'paused' ? 'Пауза' : 'Готово к старту';
+    var playable = items.some(function (it) { return !it.hidden; });
+    if (!playable && state.mode !== 'stopped') { stopPlayback(); return; }
+    els.statusText.textContent = !playable ? 'Все фразы скрыты' : playing ? 'Звучит сейчас' : state.mode === 'paused' ? 'Пауза' : 'Готово к старту';
     els.statusDot.classList.toggle('live', playing);
     els.statusDot.classList.toggle('dot-live', playing);
 
@@ -326,7 +474,7 @@
     els.progressLabel.textContent = (hasCurrent ? state.currentIndex + 1 : '—') + ' из ' + items.length;
     els.progressFill.style.width = hasCurrent ? ((state.currentIndex + 1) / items.length * 100) + '%' : '0%';
 
-    els.currentLabel.textContent = hasCurrent ? items[state.currentIndex].text : '—';
+    els.currentLabel.textContent = hasCurrent ? items[state.currentIndex].text : (pack && hasPlayable() ? items[playableFrom(0,1)].text : '—');
     els.currentLabel.classList.toggle('live', hasCurrent);
     Array.prototype.forEach.call(els.listCard.children, function (row, i) {
       row.classList.toggle('live', hasCurrent && i === state.currentIndex);
@@ -334,8 +482,7 @@
 
     els.playIcon.innerHTML = playing ? PAUSE_ICON : PLAY_ICON; // свои иконки: «▶» на iPhone рисуется эмодзи
     els.playLabel.textContent = playing ? 'Пауза' : state.mode === 'paused' ? 'Продолжить' : 'Слушать';
-    els.playBtn.disabled = items.length === 0;
-    els.prevBtn.disabled = els.nextBtn.disabled = items.length === 0;
+    els.playBtn.disabled = els.prevBtn.disabled = els.nextBtn.disabled = !playable;
 
     if (window.SolarSystem) SolarSystem.setPlaying(playing);
     updateMediaSession(hasCurrent ? items[state.currentIndex].text : null);
@@ -396,6 +543,7 @@
         else if (v !== old) { custom[time][ci] = v; changed = true; }
       }
       if (changed) { persistCustom(); haptic('medium'); }
+      afterEdit.splice(0).forEach(function (apply) { apply(); });
       renderSet(); renderPlayback();
       if (changed) {
         ensureCustom();                              // новый текст — новая озвучка
@@ -433,6 +581,7 @@
     if (time === state.time) { placeThumb(); return; }
     stopPlayback();
     state.time = time;
+    els.statusMsg.textContent = '';
     haptic('select');
     placeThumb(true);
     applyTheme(false);
@@ -442,12 +591,17 @@
     ensureCustom();
   }
 
-  // Заранее качаем первый трек и фразы текущего времени суток — к нажатию «Слушать» всё уже готово
+  // На телефоне заранее буферизуем сжатый MP3 в самом плеере, без распаковки всей музыки в память.
   var prefetchId = null;
   function prefetchMusic() {
+    if (!Tone) return;
     clearTimeout(prefetchId);
     prefetchId = setTimeout(function () {
-      loadTrack(state.time, 0);
+      if (mediaMode()) {
+        if (state.mode === 'stopped') prepareMusicMedia();
+      } else {
+        loadTrack(state.time, 0);
+      }
       playlist().forEach(function (item) { if (!item.custom) resolveVoice(item, voiceRate); });
     }, 1200);
   }
@@ -521,7 +675,8 @@
   }
   function pickVoice() {
     var ru = voices.filter(function (v) { return v.lang && v.lang.toLowerCase().indexOf('ru') === 0; });
-    return ru.filter(function (v) { return femalePattern.test(v.name); })[0] || ru[0] || null;
+    var pattern = voiceGender === 'male' ? /pavel|павел|dmitry|дмитрий|yuri|юрий|\bmale\b|мужск/i : femalePattern;
+    return ru.filter(function (v) { return pattern.test(v.name); })[0] || ru[0] || null;
   }
   if (window.speechSynthesis) {
     loadVoices();
@@ -571,12 +726,13 @@
   var voiceGender = loadPref('affirmations-voice-gender', 'female');
   if (VOICES.indexOf(voiceGender) < 0) voiceGender = 'female';
   function voicePath(gender, time, i) { return 'audio/' + gender + '/' + time + '/' + pad(i + 1) + '.mp3'; }
-  var missing = {}; // файлы, которых нет — чтобы не запрашивать их повторно
 
   // Поправка громкости набора озвучки (см. audio/levels.js): тихие записи чуть усиливаем,
   // громкие чуть приглушаем — чтобы все голоса звучали одинаково
   function levelOf(src) {
     var levels = window.VOICE_LEVELS || {};
+    var named = /^audio\/packs\/[^/]+\/(female|male)-(day|night)\//.exec(src);
+    if (named) return levels[named[1]+'/'+named[2]] || 0;
     return levels[src.split('/').slice(1, 3).join('/')] || 0; // 'audio/female/night/01.mp3' → 'female/night'
   }
 
@@ -589,13 +745,26 @@
 
   function decodeVoice(src) {
     if (!decodedVoice[src]) {
-      decodedVoice[src] = fetch(src).then(function (r) {
-        if (!r.ok) throw new Error('нет файла');
-        return r.arrayBuffer();
-      }).then(function (data) { return audioCtx().decodeAudioData(data); });
+      var bytes = src.indexOf('audio/packs/') === 0
+        ? window.MnePremium.recording(src)
+        : fetch(src).then(function (r) {
+            if (!r.ok) throw new Error('нет файла');
+            return r.arrayBuffer();
+          });
+      decodedVoice[src] = bytes.then(function (data) { return audioCtx().decodeAudioData(data); });
     }
     return decodedVoice[src];
   }
+
+  window.addEventListener('mne-premium-off', function () {
+    [decodedVoice, pacedVoice].forEach(function (cache) {
+      Object.keys(cache).forEach(function (key) { if (key.startsWith('audio/packs/')) delete cache[key]; });
+    });
+    if (mv && !mv.key.startsWith('daily|')) {
+      URL.revokeObjectURL(mv.url);
+      mv = null;
+    }
+  });
 
   function voiceBuffer(src, rate) {
     if (rate === 1) return decodeVoice(src);
@@ -606,28 +775,27 @@
     return pacedVoice[key];
   }
 
-  // Звук для фразы: выбранный голос → другой голос → null (тогда читает голос устройства).
+  // После сбоя следующая попытка загружает запись заново, без смены диктора.
   // Своя фраза — озвучка Яндекса (см. ниже); 'skip' — ещё озвучивается, пока пропускаем.
   function resolveVoice(item, rate) {
     if (item.hidden) return Promise.resolve('skip'); // скрытая — пропускаем
     if (item.custom) return customVoice(item, rate);
-    var srcs = item.srcs.filter(function (s) { return !missing[s]; }), k = 0;
-    var attempt = function () {
-      if (k >= srcs.length) return Promise.resolve(null);
-      var src = srcs[k++];
-      return voiceBuffer(src, rate).then(function (buf) {
-        return { buffer: buf, gain: Math.pow(10, levelOf(src) / 20) };
-      }, function () { missing[src] = true; return attempt(); });
-    };
-    return attempt();
+    var src = item.srcs[0];
+    if (!src) return Promise.resolve(null);
+    return voiceBuffer(src, rate).then(function (buf) {
+      return { buffer: buf, gain: Math.pow(10, levelOf(src) / 20) };
+    }, function () {
+      delete decodedVoice[src];
+      delete pacedVoice[src + '|' + rate];
+      return null;
+    });
   }
 
   // --- Свои фразы голосом диктора (Яндекс SpeechKit через нашу облачную функцию) ---
   // Фраза озвучивается один раз — когда её добавили (или когда выбрали другой голос). Звук приходит
   // от функции (server/index.js) и запоминается на устройстве (IndexedDB), дальше это обычный звук,
   // как у готовых фраз: входит в очередь и в дорожку Android, играет в фоне.
-  // Пока фраза озвучивается — её пропускаем. Если озвучить не вышло (нет связи, лимит, приложение
-  // открыто не в Telegram) — читает голос устройства, как раньше.
+  // В дорожке для телефона звучат только готовые записи. На компьютере доступен и синтез речи устройства.
   var TTS_FUNCTION_URL = 'https://functions.yandexcloud.net/d4ejo8j5231iiui7asuk';
   var customState = {};    // ключ → { status: 'loading' | 'ready' | 'error', code, data, promise }
   var decodedCustom = {};  // ключ|темп → Promise со звуком
@@ -639,7 +807,7 @@
       if (!dbp) {
         dbp = new Promise(function (resolve, reject) {
           try {
-            var r = indexedDB.open('affirmacii', 1);
+            var r = indexedDB.open(localKey('affirmacii'), 1);
             r.onupgradeneeded = function () { r.result.createObjectStore('tts'); };
             r.onsuccess = function () { resolve(r.result); };
             r.onerror = function () { reject(r.error); };
@@ -669,7 +837,7 @@
 
   function askFunction(text, gender, time) {
     var run = function () {
-      if (!inTelegram || !tg.initData) return Promise.reject({ code: 'not_telegram' });
+      if (!owner || !tg.initData || tg.initDataUnsafe.user.id !== owner) return Promise.reject({ code: 'not_telegram' });
       // text/plain — «простой» запрос: браузер не делает лишний предварительный запрос
       return fetch(TTS_FUNCTION_URL, {
         method: 'POST',
@@ -714,6 +882,7 @@
 
   // Озвучить все свои фразы текущего времени суток выбранным голосом (уже готовые — пропускаются)
   function ensureCustom() {
+    if (pack) return;
     var g = voiceGender, t = state.time, started = false;
     custom[t].forEach(function (text) {
       var st = customState[customKey(text, g, t)];
@@ -727,6 +896,7 @@
   // Готовность изменилась: обновить метки и, если играет, включить фразу в очередь
   var customReplanId = null;
   function customChanged() {
+    if (els.listCard.querySelector('.edit-input')) return;
     renderSet();
     renderPlayback();
     clearTimeout(customReplanId);
@@ -738,11 +908,11 @@
     if (customToldCodes[code]) return; // одно и то же сообщение не повторяем
     customToldCodes[code] = true;
     var msg = {
-      not_telegram: 'Свои фразы озвучиваются голосом диктора, когда приложение открыто в Telegram. Пока их читает голос устройства.',
-      limit_user: 'Сегодня уже озвучено ' + (limit || 40) + ' своих фраз — остальные озвучатся завтра.',
+      not_telegram: 'Для озвучки своих фраз голосом диктора откройте приложение в Telegram.',
+      limit_user: 'Дневной лимит озвучки исчерпан. Попробуйте завтра.',
       limit_total: 'Озвучка своих фраз сейчас недоступна, попробуйте позже.',
       too_long: 'Фраза слишком длинная — сократите до 200 символов.',
-    }[code] || 'Не получилось озвучить фразу. Если включён VPN — попробуйте без него. Повторим при следующем «Слушать».';
+    }[code] || 'Не удалось озвучить фразу. Проверьте интернет и запустите воспроизведение ещё раз.';
     els.statusMsg.textContent = msg;
   }
 
@@ -941,6 +1111,7 @@
         continue;
       }
       skipped = 0;
+      if (!v && !q.items[k].custom && q.items[k].srcs.length) { voiceLoadError(); return; }
       if (!v) { scheduleTts(q, k); break; }
       var offset = Math.min(q.offset, v.buffer.duration), dur = v.buffer.duration - offset;
       if (sleepEndAt && q.at + dur > sleepEndAt) break; // не успеет дозвучать до таймера сна
@@ -1052,13 +1223,13 @@
   // он хрипит. Обычные аудиоплееры с готовыми файлами Telegram не трогает. Поэтому на телефонах:
   //  — голос: все фразы с паузами заранее склеиваются в одну дорожку, она играет по кругу —
   //    в фоне не нужно ничего запускать;
-  //  — музыка: mp3 в обычном плеере. В свёрнутом приложении текущий трек повторяется,
-  //    при открытом треки сменяют друг друга.
-  // Свои фразы (их читает голос устройства) в склеенную дорожку не попадают.
+  //  — музыка: все треки одного времени суток заранее сведены в отдельный MP3 по кругу.
+  //    Смена песни не зависит от того, открыт экран или заблокирован.
+  // Свои фразы входят в дорожку, когда озвучка готова.
   // На iPhone у аудиоплеера нельзя менять громкость из приложения, поэтому там:
   //  — громкость голоса «вшита» в склеенную дорожку (ползунок «Голос» пересобирает её);
   //  — музыка — заранее приглушённые версии треков (audio/music-ios), ползунка «Музыка» нет.
-  function mediaMode() { return isAndroid || isIOS; }
+  function mediaMode() { return (isAndroid || isIOS) && (!pack || !!recordedPack(voiceGender,state.time)); }
   var mv = null;                 // склеенный голос: { key, url, segs: [{ i, start, end }] }
   var voiceEl = null, musicEl = null;
 
@@ -1068,10 +1239,11 @@
     musicEl = new Audio();
     [voiceEl, musicEl].forEach(function (el) { el.loop = true; el.preload = 'auto'; });
     musicEl.addEventListener('timeupdate', onMusicTime);
+    musicEl.addEventListener('error', onMusicError);
   }
 
   function mediaKey(items) {
-    return state.time + '|' + voiceGender + '|' + voiceRate + '|' + (isIOS ? 'v' + els.voiceVolume.value + '|' : '') + items.map(function (it) {
+    return (pack ? pack.id : 'daily') + '|' + state.time + '|' + voiceGender + '|' + voiceRate + '|' + (isIOS ? 'v' + els.voiceVolume.value + '|' : '') + items.map(function (it) {
       if (it.hidden) return '(скрыта)';
       if (!it.custom) return it.text;
       var st = customState[customKey(it.text, voiceGender, state.time)];
@@ -1083,10 +1255,13 @@
   function buildVoiceTrack(items) {
     var key = mediaKey(items);
     if (mv && mv.key === key) return Promise.resolve(mv);
-    var rate = voiceRate;
+    var rate = voiceRate, requested = session;
     return Promise.all(items.map(function (it) {
       return resolveVoice(it, rate).then(function (v) { return v && v.buffer ? v : null; });
     })).then(function (vs) {
+      if (requested !== session || vs.some(function (v, i) {
+        return !v && !items[i].hidden && !items[i].custom;
+      })) return null;
       var sr = 0;
       vs.forEach(function (v) { if (v && !sr) sr = v.buffer.sampleRate; });
       if (!sr) return null;
@@ -1116,6 +1291,11 @@
     });
   }
 
+  function voiceLoadError() {
+    stopPlayback();
+    els.statusMsg.textContent = 'Не все записи загрузились. Проверьте интернет и нажмите «Слушать» ещё раз.';
+  }
+
   function startVoiceMedia(i, offset) {
     cancelVoice();
     ensureMediaEls();
@@ -1128,8 +1308,13 @@
     var my = session;
     buildVoiceTrack(items).then(function (track) {
       if (my !== session || state.mode !== 'playing') return;
-      if (!track || !track.segs.length) return; // озвученных фраз нет
-      // Своя фраза в дорожку не входит — начинаем со следующей озвученной
+      if (!track || !track.segs.length) {
+        if (items.every(function (it) { return it.hidden || it.custom; })) {
+          stopPlayback();
+          els.statusMsg.textContent = 'Пока нет озвученных фраз. Дождитесь озвучки или верните фразу из набора.';
+        } else voiceLoadError();
+        return;
+      }
       var seg = track.segs.filter(function (s) { return s.i >= i; })[0] || track.segs[0];
       var at = seg.start + (seg.i === i ? (offset || 0) : 0);
       if (voiceEl.src !== track.url) voiceEl.src = track.url;
@@ -1141,7 +1326,7 @@
         if (p && p.catch) p.catch(playFailed);
       };
       if (voiceEl.readyState >= 1) go(); else voiceEl.addEventListener('loadedmetadata', go, { once: true });
-    }, function () {});
+    }, function () { if (my === session && state.mode === 'playing') voiceLoadError(); });
   }
 
   // Какая фраза звучит — по положению в склеенной дорожке
@@ -1163,7 +1348,8 @@
   }
   function applyMusicElVolume() {
     if (!musicEl || isIOS) return; // на iPhone громкость уже «вшита» в тихую версию трека
-    var lv = (window.MUSIC_LEVELS || {})[musicKey(musicTime, musicTrack)] || 0;
+    // В общем файле громкость каждой композиции уже выровнена при сборке.
+    var lv = musicLoopActive ? 0 : (window.MUSIC_LEVELS || {})[musicKey(musicTime, musicTrack)] || 0;
     var g = musicGainFor(parseInt(els.musicVolume.value, 10)) * Tone.dbToGain(MUSIC_VOLUME_DB + lv);
     musicEl.volume = Math.max(0, Math.min(1, g));
   }
@@ -1180,27 +1366,50 @@
     if (p && p.catch) p.catch(playFailed);
   }
 
-  function startMusicMedia() {
-    ensureMediaEls();
-    var time = state.time, n = musicCount(time);
-    if (musicTime !== time) { musicTime = time; musicTrack = 0; musicEl.removeAttribute('src'); }
-    if (!n) return; // треков нет
-    if (musicTrack >= n) musicTrack = 0;
-    var url = new URL(mediaMusicUrl(time, musicTrack), location.href).href;
-    if (musicEl.src !== url) musicEl.src = url;
+  // В одной дорожке вся музыка режима, включая переход с последней песни на первую.
+  // В фоне переключение выполняет сам декодер, даже если JavaScript приостановлен.
+  var musicLoopActive = false;
+  function setMediaMusicSource(useLoop) {
+    musicLoopActive = useLoop;
+    var file = useLoop
+      ? 'audio/music-loop/' + musicTime + (isIOS ? '-ios' : '') + '.mp3'
+      : mediaMusicUrl(musicTime, musicTrack);
+    musicEl.src = file;
     applyMusicElVolume();
-    playMusicEl();
   }
 
-  // Пока приложение открыто — у конца трека переключаемся на следующий.
-  // В свёрнутом приложении трек просто повторяется (плеер стоит «по кругу»).
+  function prepareMusicMedia() {
+    var time = state.time, n = musicCount(time);
+    if (!n) return false;
+    ensureMediaEls();
+    if (musicTime !== time || !musicEl.src || musicEl.error) {
+      musicTime = time;
+      musicTrack = 0;
+      setMediaMusicSource(n > 1);
+    }
+    return true;
+  }
+
+  function startMusicMedia() {
+    if (prepareMusicMedia()) playMusicEl();
+  }
+
+  // Если общий файл недоступен, остаются исходные mp3. Ошибка при предзагрузке
+  // или после паузы не должна сама включить звук.
+  function onMusicError() {
+    if (!musicEl.error || !musicLoopActive || musicTime !== state.time || !mediaMode()) return;
+    musicTrack = 0;
+    setMediaMusicSource(false);
+    if (state.mode === 'playing') playMusicEl();
+  }
+
+  // Запасной режим для отдельных файлов, когда браузер присылает события.
   function onMusicTime() {
-    if (!mediaMode() || state.mode !== 'playing' || document.hidden) return;
+    if (musicLoopActive || !mediaMode() || state.mode !== 'playing' || musicTime !== state.time) return;
     var d = musicEl.duration, n = musicCount(musicTime);
     if (!d || n < 2 || musicEl.currentTime < d - 0.6) return;
     musicTrack = (musicTrack + 1) % n;
-    musicEl.src = mediaMusicUrl(musicTime, musicTrack);
-    applyMusicElVolume();
+    setMediaMusicSource(false);
     playMusicEl();
   }
 
@@ -1316,6 +1525,7 @@
   }
 
   function startSynth() {
+    if (!Tone.PolySynth) return;
     if (!synth) {
       reverb = new Tone.Reverb({ decay: 9, wet: 0.55 });
       reverb.connect(musicBus);
@@ -1350,7 +1560,7 @@
     }
     if (loop) loop.stop(0);
     if (synth) synth.releaseAll();
-    Tone.Transport.stop();
+    if (Tone && Tone.Transport) Tone.Transport.stop();
   }
 
   // Ползунок 0..100 → громкость. Квадратичная шкала: на слух изменение получается равномерным.
@@ -1428,7 +1638,7 @@
   applyVoiceRate();
   els.speedChips.addEventListener('click', function (e) {
     var b = e.target.closest('button');
-    if (!b) return;
+    if (!b || parseFloat(b.getAttribute('data-rate')) === voiceRate) return;
     voiceRate = parseFloat(b.getAttribute('data-rate'));
     savePref('affirmations-voice-rate', voiceRate);
     haptic('select');
@@ -1465,7 +1675,7 @@
   applyVoiceGender();
   els.genderChips.addEventListener('click', function (e) {
     var b = e.target.closest('button');
-    if (!b) return;
+    if (!b || b.getAttribute('data-voice') === voiceGender) return;
     voiceGender = b.getAttribute('data-voice');
     savePref('affirmations-voice-gender', voiceGender);
     haptic('select');
@@ -1523,7 +1733,7 @@
 
   function startAudioEngine() {
     // Tone.start() и запуск аудиоэлемента должны быть прямо из нажатия — иначе браузер не даст включить звук
-    Tone.start().then(startMusic).catch(function () {});
+    Tone.start().then(startMusic).catch(function () { if (!mediaMode()) audioFailure(); });
     ensureBuses();
     startCarrier();
     if (mediaMode()) {
@@ -1547,24 +1757,40 @@
     startTimers();
   }
 
+  function audioFailure() {
+    stopPlayback();
+    els.statusMsg.textContent = 'Не удалось запустить звук. Закройте приложение и откройте его снова.';
+  }
+  function beginPlayback() {
+    if (!Tone) { audioFailure(); return false; }
+    state.mode = 'playing';
+    try {
+      startAudioEngine();
+      startSleepCountdown();
+      return true;
+    } catch (_) {
+      audioFailure();
+      return false;
+    }
+  }
+
   function playFrom(i) {
     els.statusMsg.textContent = '';
     i = playableFrom(i, 1);
-    if (i < 0) { els.statusMsg.textContent = 'Все фразы скрыты — верните хотя бы одну.'; return; }
+    if (i < 0) { renderPlayback(); return; }
     resumeFrom = null;
-    var wasPlaying = state.mode === 'playing';
-    state.mode = 'playing';
-    if (!wasPlaying) { haptic('medium'); startAudioEngine(); startSleepCountdown(); }
+    if (state.mode !== 'playing') {
+      if (!beginPlayback()) return;
+      haptic('medium');
+    }
     ensureCustom(); // повторить озвучку, если раньше не вышло
     startVoice(i);
   }
 
   function resumePlayback() {
     els.statusMsg.textContent = '';
-    state.mode = 'playing';
+    if (!beginPlayback()) return;
     haptic('medium');
-    startAudioEngine();
-    startSleepCountdown();
     var i = state.currentIndex === null ? 0 : state.currentIndex;
     var r = resumeFrom;
     resumeFrom = null;
@@ -1683,8 +1909,10 @@
     els.sleepRuler.setAttribute('aria-valuenow', sleep.minutes);
     els.sleepRuler.setAttribute('aria-valuetext', sleep.minutes ? sleep.minutes + ' минут' : 'Выключен');
     if (!sleep.minutes) { els.sleepLeft.textContent = ''; return; }
-    var s = Math.ceil(sleep.leftMs / 1000);
-    els.sleepLeft.textContent = 'остановится через ' + Math.floor(s / 60) + ':' + pad(s % 60);
+    var s = Math.max(0, Math.ceil(sleep.leftMs / 1000));
+    var remaining = Math.floor(s / 60) + ':' + pad(s % 60);
+    els.sleepLeft.textContent = sleep.intervalId ? 'До остановки ' + remaining
+      : state.mode === 'paused' ? 'Таймер на паузе · ' + remaining : 'Отсчёт начнётся при воспроизведении';
   }
 
   function tickSleep() {
@@ -1703,6 +1931,7 @@
     if (!sleep.minutes || sleep.intervalId) return;
     sleep.lastTick = Date.now();
     sleep.intervalId = setInterval(tickSleep, 1000);
+    renderSleep();
     ensureBuses();
     sleepEndAt = audioCtx().currentTime + sleep.leftMs / 1000;
     applySleepFade();
@@ -1878,7 +2107,7 @@
     try {
       media.playbackState = state.mode === 'playing' ? 'playing' : state.mode === 'paused' ? 'paused' : 'none';
       if (text && window.MediaMetadata) {
-        media.metadata = new MediaMetadata({ title: text, artist: 'Аффирмации · ' + AFFIRMATIONS[state.time].label });
+        media.metadata = new MediaMetadata({ title: text, artist: 'Аффирмации · ' + (pack ? pack.name : AFFIRMATIONS[state.time].label) });
       }
     } catch (e) {}
   }
@@ -1901,7 +2130,7 @@
   // и подтягиваем экран к тому, что сейчас звучит
   function onReturn() {
     if (document.hidden || state.mode !== 'playing') return;
-    try { if (Tone.context.state !== 'running') Tone.context.resume(); } catch (e) {}
+    try { if (audioCtx().state !== 'running') audioCtx().resume().catch(function () {}); } catch (e) {}
     if (sleep.intervalId) tickSleep();
     if (state.mode !== 'playing') return;
     if (carrier && carrier.paused) startCarrier();
@@ -1936,4 +2165,6 @@
   renderSleep();
   prefetchMusic();
   ensureCustom();
-})();
+  own.load();
+  muted.load();
+})(typeof Tone === 'undefined' ? null : Tone);

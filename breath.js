@@ -36,11 +36,12 @@
   // Работает, пока экран включён: в свёрнутом приложении телефон вибрацию не даёт.
   function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function store(key, v) { try { if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, v); } catch (e) {} }
-  var vibeOn = load('breathVibe') !== '0';
+  var VIBE_KEY = window.MneKey ? window.MneKey('breathVibe') : 'breathVibe';
+  var vibeOn = load(VIBE_KEY) !== '0';
   function showVibe() { els.vibe.setAttribute('aria-pressed', vibeOn ? 'true' : 'false'); }
   showVibe();
   els.vibe.addEventListener('click', function () {
-    vibeOn = !vibeOn; store('breathVibe', vibeOn ? '1' : '0'); showVibe();
+    vibeOn = !vibeOn; store(VIBE_KEY, vibeOn ? '1' : '0'); showVibe();
     if (vibeOn) buzz();
   });
   function buzz() {
@@ -72,20 +73,41 @@
   }
 
   // --- Продолжить с места: помним, где остановились (на этом телефоне, 12 часов) ---
-  var RESUME_KEY = 'breathResume', resumeAt = null, lastSave = 0;
+  var RESUME_KEY = window.MneKey ? window.MneKey('breathResume') : 'breathResume';
+  var resumeAt = null, lastSave = 0, heardBefore = 0, credited = false;
+  // При смене источника или продолжении после перезапуска played начинается заново.
+  function heardSeconds() {
+    var heard = heardBefore, ranges = audio && audio.played;
+    if (ranges) {
+      for (var i = 0; i < ranges.length; i++) {
+        heard += Math.max(0, Math.min(finishAt, ranges.end(i)) - ranges.start(i));
+      }
+    }
+    return Math.min(finishAt, heard);
+  }
+  function creditPractice() {
+    if (credited || !window.Streak || audio.currentTime < finishAt) return;
+    // Длительность трёх раундов без вступления. Кнопка раунда отступает на 0,6 с.
+    if (heardSeconds() + 1 < finishAt - TL.rounds[0]) return;
+    credited = true;
+    window.Streak.markToday();
+  }
   (function () {
     try {
       var r = JSON.parse(load(RESUME_KEY) || 'null');
-      if (r && r.t > 20 && r.t < TL.phases[TL.phases.length - 1].t && Date.now() - r.at < 12 * 3600e3) resumeAt = r.t;
+      if (r && Number.isFinite(r.t) && r.t > 20 && r.t < finishAt && Date.now() - r.at < 12 * 3600e3) {
+        resumeAt = r.t;
+        if (Number.isFinite(r.heard)) heardBefore = Math.max(0, Math.min(r.heard, finishAt));
+      }
     } catch (e) {}
   })();
   function saveSpot(force) {
-    if (!audio) return;
+    if (!audio || mode === 'ready' || mode === 'error' || pendingSeek !== null || !audio.readyState) return;
     var now = Date.now();
     if (!force && now - lastSave < 3000) return;
     lastSave = now;
     var t = audio.currentTime;
-    store(RESUME_KEY, t > 20 && t < finishAt && !audio.ended ? JSON.stringify({ t: Math.round(t), at: now }) : null);
+    store(RESUME_KEY, t > 20 && t < finishAt && !audio.ended ? JSON.stringify({ t: Math.round(t), at: now, heard: heardSeconds() }) : null);
   }
   function showResume() {
     var has = mode === 'ready' && resumeAt !== null;
@@ -103,25 +125,33 @@
   var AUDIO_URL = 'audio/breath/session.mp3';
   var CACHE_NAME = 'breath-audio-' + TL.total;       // новый сеанс (другая длина) — новый кэш
   var loadState = 'idle', audioSrc = null;
-  function setSrc(src) { audioSrc = src; ensureAudio(); audio.src = src; audio.load(); }
+  function setSrc(src) {
+    if (audioSrc && audioSrc !== src && audioSrc.indexOf('blob:') === 0) URL.revokeObjectURL(audioSrc);
+    audioSrc = src;
+    ensureAudio();
+    audio.src = src;
+    audio.load();
+  }
   // Скачалось. Если человек уже нажал «Начать» и слушает «потоком» — незаметно пересаживаем
   // плеер на скачанный файл с той же секунды, дальше сеть не нужна.
   function finishLoad(src) {
     loadState = 'ready';
     if (audioSrc === src) return;
     if (!audioSrc) { setSrc(src); return; }
-    var t = audio.currentTime, wasPlaying = !audio.paused;
-    pendingSeek = t; swapping = true;
+    var wasPlaying = mode === 'playing' && !audio.paused;
+    if (pendingSeek === null) pendingSeek = audio.currentTime;
+    heardBefore = heardSeconds();
+    swapping = true;
     setSrc(src);
-    if (wasPlaying) { var p = audio.play(); if (p && p.catch) p.catch(function () {}); }
+    if (wasPlaying) startAudio();
     setTimeout(function () { swapping = false; }, 1500);
   }
   var swapping = false;
-  function preloadAudio() {
+  function preloadAudio(refresh) {
     if (loadState !== 'idle') return;
     loadState = 'loading';
     var cache = null;
-    var openCache = window.caches ? caches.open(CACHE_NAME).then(function (c) { cache = c; return c.match(AUDIO_URL); }).catch(function () { return null; }) : Promise.resolve(null);
+    var openCache = window.caches ? caches.open(CACHE_NAME).then(function (c) { cache = c; return refresh ? null : c.match(AUDIO_URL); }).catch(function () { return null; }) : Promise.resolve(null);
     openCache.then(function (hit) {
       if (hit) return hit.blob();
       return fetch(AUDIO_URL).then(function (res) {
@@ -148,15 +178,30 @@
     audio = new Audio();
     audio.preload = 'auto';
     audio.setAttribute('playsinline', '');
-    audio.addEventListener('ended', function () { store(RESUME_KEY, null); setMode('done'); });
+    audio.addEventListener('ended', function () {
+      creditPractice();
+      store(RESUME_KEY, null);
+      setMode('done');
+    });
+    audio.addEventListener('error', function () {
+      if (audio.error && mode === 'playing') playbackError();
+    });
     // timeupdate приходит и в фоне (когда экран погас) — так место сохраняется всегда
-    audio.addEventListener('timeupdate', function () { if (mode === 'playing') saveSpot(false); });
+    audio.addEventListener('timeupdate', function () {
+      if (mode !== 'playing') return;
+      creditPractice();
+      saveSpot(false);
+    });
     audio.addEventListener('loadedmetadata', function () {
       if (pendingSeek !== null) { audio.currentTime = pendingSeek; pendingSeek = null; }
     });
     // Пауза могла прийти «снаружи» (наушники, экран блокировки) — показываем её на экране
-    audio.addEventListener('pause', function () { if (mode === 'playing' && !audio.ended && !swapping) setMode('paused'); });
-    audio.addEventListener('play', function () { if (mode !== 'playing') setMode('playing'); });
+    audio.addEventListener('pause', function () {
+      if (mode === 'playing' && !audio.ended && !swapping && audio.paused) {
+        if (audio.error) playbackError(); else setMode('paused');
+      }
+    });
+    audio.addEventListener('play', function () { if (!audio.paused && mode === 'paused') setMode('playing'); });
   }
 
   // --- Экран блокировки: название и кнопки плеера ---
@@ -191,13 +236,37 @@
     } catch (e) {}
   }
 
+  function playbackError() {
+    if (pendingSeek === null) pendingSeek = audio.currentTime;
+    setMode('error');
+    keepAwake(false);
+  }
+  function startAudio() {
+    var source = audioSrc;
+    var p = audio.play();
+    if (p && p.catch) p.catch(function (err) {
+      // При переключении на загруженный файл браузер прерывает прошлый play().
+      if (mode !== 'playing' || source !== audioSrc || err.name === 'AbortError') return;
+      playbackError();
+    });
+  }
   function play() {
     ensureAudio();
-    if (!audioSrc) setSrc(AUDIO_URL);   // ещё не скачалось — начинаем «потоком», потом пересядем на скачанное
-    if (mode === 'done') audio.currentTime = 0;
-    var p = audio.play();
-    if (p && p.catch) p.catch(function () { setMode('paused'); });
+    if (mode === 'done') {
+      heardBefore = 0;
+      credited = false;
+      pendingSeek = null;
+      audio.load();
+    } else if (mode === 'error' || audio.error) {
+      heardBefore = heardSeconds();
+      setSrc(AUDIO_URL);
+      if (loadState !== 'loading') {
+        loadState = 'idle';
+        preloadAudio(true);
+      }
+    } else if (!audioSrc) setSrc(AUDIO_URL);
     setMode('playing');
+    startAudio();
     setupMediaSession();
     keepAwake(true);
   }
@@ -215,7 +284,7 @@
     els.player.hidden = m === 'ready';
     var playing = m === 'playing';
     els.playIcon.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
-    els.playLabel.textContent = playing ? 'Пауза' : (m === 'done' ? 'Ещё раз' : 'Продолжить');
+    els.playLabel.textContent = m === 'error' ? 'Повторить' : playing ? 'Пауза' : (m === 'done' ? 'Ещё раз' : 'Продолжить');
     if (m === 'done') keepAwake(false);
     if (m !== 'ready') resumeAt = null;
     showResume();
@@ -265,7 +334,7 @@
   });
   els.restart.addEventListener('click', function () {
     haptic('medium');
-    resumeAt = null; store(RESUME_KEY, null);
+    resumeAt = null; heardBefore = 0; store(RESUME_KEY, null);
     play();
   });
 
@@ -318,13 +387,13 @@
     var t = pendingSeek !== null ? pendingSeek : (audio ? audio.currentTime : 0);
     var p = phaseAt(t), k = (t - p.t) / Math.max(0.01, p.end - p.t);
     vibeFor(p, t);
-    // Дослушали до завершения — день засчитан в серию «огонёк»
-    if (mode === 'playing' && t >= finishAt && window.Streak) window.Streak.markToday();
     var scale = 0.6, ring = null;
 
     if (mode === 'ready') {
       scale = 0.58 + 0.03 * Math.sin(performance.now() / 1300);
-      setText('Холотропное дыхание', '13 минут · 3 раунда · задержки 30 с, 1 мин, 1,5 мин', 'small', '');
+      setText('Дыхание с задержками', '13 минут · 3 раунда · задержки 30, 60 и 90 секунд', 'small', '');
+    } else if (mode === 'error') {
+      setText('Звук недоступен', 'Проверьте интернет и нажмите «Повторить».', 'small', '');
     } else if (p.type === 'intro') {
       scale = 0.6 + 0.04 * Math.sin(t * 0.8);
       setText('Настройтесь', '', 'small', 'Вступление');
@@ -336,7 +405,7 @@
       setText(p.last ? 'Последний вдох' : 'Вдох', '', p.last ? 'small' : '', 'Вдох ' + p.breath + ' из ' + TL.breaths);
     } else if (p.type === 'exhale') {
       scale = 1 - 0.45 * ease(p.last ? (t - p.t) / 2 : k);
-      setText(p.last ? 'Полный выдох' : 'Выдох', '', p.last ? 'small' : '', 'Вдох ' + p.breath + ' из ' + TL.breaths);
+      setText(p.last ? 'Полный выдох' : 'Выдох', '', p.last ? 'small' : '', 'Выдох ' + p.breath + ' из ' + TL.breaths);
     } else if (p.type === 'hold') {
       scale = 0.42 * (1 + 0.05 * beat(t - p.t));
       ring = k;
@@ -370,8 +439,14 @@
       els.dots[i].classList.toggle('on', mode !== 'ready' && f > 0 && f < 1);
     }
     drawSubs(t);
-    els.prev.disabled = mode === 'ready';
-    els.next.disabled = t >= finishAt;
+    els.prev.disabled = mode === 'ready' || mode === 'error';
+    els.next.disabled = mode === 'error' || t >= finishAt;
+    var n = roundIndexAt(t);
+    var to = n >= ROUNDS - 1 ? 'К завершению' : 'К раунду ' + (n + 2);
+    var back = n < 0 || (n === 0 && t - TL.rounds[n] < 4) ? 'К началу практики'
+      : t - TL.rounds[n] < 4 ? 'К предыдущему раунду' : 'К началу раунда';
+    if (els.next.getAttribute('aria-label') !== to) els.next.setAttribute('aria-label', to);
+    if (els.prev.getAttribute('aria-label') !== back) els.prev.setAttribute('aria-label', back);
   }
 
   // --- Субтитры: что говорит диктор ---
@@ -412,7 +487,7 @@
     return line;
   }
   function drawSubs(t) {
-    var i = mode === 'ready' ? -1 : subAt(t);
+    var i = mode === 'ready' || mode === 'error' ? -1 : subAt(t);
     if (i === subIdx) return;
     subIdx = i;
     if (subEl) { blowAway(subEl); subEl = null; }

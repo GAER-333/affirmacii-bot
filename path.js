@@ -310,9 +310,6 @@
     PERIODS.forEach(function (p) { h += '<button type="button" data-act="period" data-p="' + p[0] + '" aria-pressed="' + (p[0] === period) + '">' + p[1] + '</button>'; });
     h += '<label class="mp-own"><span>Свой день</span><input type="date" id="mpOwnDate" min="' + ymd(addDays(new Date(), 1)) +
       '" max="' + monthDate(120) + '" value="' + esc(mailDraft && mailDraft.custom) + '"></label></div>';
-    if (endpoint) h += '<details class="mp-hint" style="margin-top:12px"><summary>Где хранится письмо?</summary>' +
-      '<p>Копия останется на этом устройстве. До отправки текст могут прочитать администраторы базы. ' +
-      'После отправки бот удалит письмо из очереди. Не указывайте пароли и другие секреты.</p></details>';
     h += '<button class="mp-btn mp-btn-warm" data-act="seal" type="button">Запечатать письмо</button>';
     if (mail.length) h += '<div class="mp-sub">Мои письма</div>';
     mail.slice().reverse().forEach(function (m) {
@@ -557,7 +554,6 @@
 <use href="#prPine" transform="translate(400 89) scale(0.28)"/><use href="#prPine" transform="translate(37 102) scale(0.20)"/><use href="#prPine" transform="translate(326 115) scale(0.12)"/><use href="#prPine" transform="translate(2 87) scale(0.34)"/><use href="#prPine" transform="translate(361 101) scale(0.25)"/><use href="#prPine" transform="translate(76 115) scale(0.14)"/><use href="#prPine" transform="translate(396 85) scale(0.41)"/><use href="#prPine" transform="translate(41 99) scale(0.29)"/><use href="#prPine" transform="translate(322 115) scale(0.16)"/><use href="#prPine" transform="translate(6 83) scale(0.47)"/><use href="#prPine" transform="translate(357 98) scale(0.33)"/><use href="#prPine" transform="translate(80 115) scale(0.17)"/><use href="#prPine" transform="translate(392 81) scale(0.54)"/><use href="#prPine" transform="translate(45 97) scale(0.37)"/><use href="#prPine" transform="translate(318 115) scale(0.18)"/><use href="#prPine" transform="translate(10 79) scale(0.59)"/><use href="#prPine" transform="translate(353 97) scale(0.40)"/><use href="#prPine" transform="translate(84 120) scale(0.08)"/><use href="#prPine" transform="translate(388 92) scale(0.27)"/><use href="#prPine" transform="translate(49 106) scale(0.19)"/><use href="#prPine" transform="translate(314 120) scale(0.09)"/><use href="#prPine" transform="translate(14 91) scale(0.33)"/><use href="#prPine" transform="translate(349 105) scale(0.22)"/><use href="#prPine" transform="translate(88 120) scale(0.10)"/><use href="#prPine" transform="translate(384 89) scale(0.39)"/><use href="#prPine" transform="translate(53 104) scale(0.26)"/><use href="#prPine" transform="translate(310 120) scale(0.11)"/><use href="#prPine" transform="translate(18 87) scale(0.44)"/><use href="#prPine" transform="translate(345 103) scale(0.29)"/><use href="#prPine" transform="translate(92 120) scale(0.12)"/><use href="#prPine" transform="translate(380 86) scale(0.50)"/><use href="#prPine" transform="translate(57 103) scale(0.32)"/><use href="#prPine" transform="translate(306 120) scale(0.12)"/><use href="#prPine" transform="translate(22 84) scale(0.55)"/><use href="#prPine" transform="translate(341 111) scale(0.14)"/><use href="#prPine" transform="translate(96 124) scale(0.05)"/><use href="#prPine" transform="translate(376 96) scale(0.26)"/><use href="#prPine" transform="translate(61 110) scale(0.17)"/><use href="#prPine" transform="translate(302 124) scale(0.06)"/><use href="#prPine" transform="translate(26 95) scale(0.31)"/><use href="#prPine" transform="translate(337 109) scale(0.19)"/><use href="#prPine" transform="translate(100 125) scale(0.06)"/><use href="#prPine" transform="translate(372 93) scale(0.36)"/><use href="#prPine" transform="translate(65 109) scale(0.22)"/><use href="#prPine" transform="translate(298 125) scale(0.06)"/><use href="#prPine" transform="translate(30 92) scale(0.41)"/><use href="#prPine" transform="translate(333 108) scale(0.24)"/><use href="#prPine" transform="translate(104 126) scale(0.06)"/><use href="#prPine" transform="translate(368 91) scale(0.45)"/><use href="#prPine" transform="translate(69 108) scale(0.26)"/><use href="#prPine" transform="translate(294 126) scale(0.06)"/><use href="#prPine" transform="translate(34 101) scale(0.19)"/><use href="#prPine" transform="translate(329 115) scale(0.12)"/><use href="#prPine" transform="translate(108 128) scale(0.02)"/><use href="#prPine" transform="translate(364 100) scale(0.24)"/><use href="#prPine" transform="translate(73 114) scale(0.14)"/><use href="#prPine" transform="translate(399 84) scale(0.40)"/><use href="#prPine" transform="translate(38 99) scale(0.29)"/><use href="#prPine" transform="translate(325 114) scale(0.16)"/><use href="#prPine" transform="translate(3 82) scale(0.46)"/><use href="#prPine" transform="translate(360 98) scale(0.33)"/><use href="#prPine" transform="translate(77 114) scale(0.18)"/><use href="#prPine" transform="translate(395 80) scale(0.53)"/><use href="#prPine" transform="translate(42 97) scale(0.37)"/><use href="#prPine" transform="translate(321 114) scale(0.19)"/><use href="#prPine" transform="translate(7 78) scale(0.59)"/><use href="#prPine" transform="translate(356 96) scale(0.40)"/><use href="#prPine" transform="translate(81 114) scale(0.20)"/><use href="#prPine" transform="translate(391 92) scale(0.25)"/><use href="#prPine" transform="translate(46 105) scale(0.18)"/><use href="#prPine" transform="translate(317 119) scale(0.09)"/><use href="#prPine" transform="translate(11 90) scale(0.32)"/><use href="#prPine" transform="translate(352 104) scale(0.22)"/><use href="#prPine" transform="translate(85 119) scale(0.11)"/><use href="#prPine" transform="translate(387 88) scale(0.38)"/><use href="#prPine" transform="translate(50 103) scale(0.26)"/><use href="#prPine" transform="translate(313 119) scale(0.12)"/><use href="#prPine" transform="translate(15 87) scale(0.44)"/><use href="#prPine" transform="translate(348 102) scale(0.29)"/><use href="#prPine" transform="translate(89 119) scale(0.13)"/><use href="#prPine" transform="translate(383 85) scale(0.49)"/><use href="#prPine" transform="translate(54 102) scale(0.32)"/><use href="#prPine" transform="translate(309 119) scale(0.13)"/><use href="#prPine" transform="translate(19 83) scale(0.54)"/><use href="#prPine" transform="translate(344 101) scale(0.35)"/><use href="#prPine" transform="translate(93 123) scale(0.05)"/><use href="#prPine" transform="translate(379 96) scale(0.25)"/><use href="#prPine" transform="translate(58 109) scale(0.16)"/><use href="#prPine" transform="translate(305 123) scale(0.06)"/><use href="#prPine" transform="translate(23 94) scale(0.30)"/><use href="#prPine" transform="translate(340 108) scale(0.19)"/><use href="#prPine" transform="translate(97 123) scale(0.07)"/><use href="#prPine" transform="translate(375 93) scale(0.35)"/><use href="#prPine" transform="translate(62 108) scale(0.22)"/><use href="#prPine" transform="translate(301 124) scale(0.07)"/><use href="#prPine" transform="translate(27 91) scale(0.40)"/><use href="#prPine" transform="translate(336 107) scale(0.25)"/><use href="#prPine" transform="translate(101 124) scale(0.07)"/><use href="#prPine" transform="translate(371 90) scale(0.45)"/><use href="#prPine" transform="translate(66 107) scale(0.27)"/><use href="#prPine" transform="translate(297 125) scale(0.07)"/><use href="#prPine" transform="translate(31 89) scale(0.49)"/><use href="#prPine" transform="translate(332 114) scale(0.11)"/><use href="#prPine" transform="translate(105 127) scale(0.03)"/><use href="#prPine" transform="translate(367 100) scale(0.23)"/><use href="#prPine" transform="translate(70 113) scale(0.14)"/><use href="#prPine" transform="translate(293 128) scale(0.03)"/><use href="#prPine" transform="translate(35 98) scale(0.28)"/><use href="#prPine" transform="translate(328 113) scale(0.16)"/><use href="#prPine" transform="translate(0 82) scale(0.45)"/></g>
 <g fill="#101224"><path d="M0 107l77 36 96 27H0zm400-7q-31 42-115 53l-64 17h179z"/>
 <use href="#prPine" transform="translate(0 92) scale(1.38)"/><use href="#prPine" transform="translate(16 85) scale(1.56)"/><use href="#prPine" transform="translate(30 81) scale(1.66)"/><use href="#prPine" transform="translate(44 105) scale(1.05)"/><use href="#prPine" transform="translate(58 104) scale(1.07)"/><use href="#prPine" transform="translate(68 121) scale(0.66)"/><use href="#prPine" transform="translate(82 123) scale(0.60)"/><use href="#prPine" transform="translate(92 134) scale(0.31)"/><use href="#prPine" transform="translate(101 136) scale(0.27)"/><use href="#prPine" transform="translate(308 127) scale(0.50)"/><use href="#prPine" transform="translate(321 124) scale(0.57)"/><use href="#prPine" transform="translate(337 107) scale(1.00)"/><use href="#prPine" transform="translate(345 113) scale(0.85)"/><use href="#prPine" transform="translate(363 91) scale(1.39)"/><use href="#prPine" transform="translate(379 99) scale(1.21)"/><use href="#prPine" transform="translate(391 77) scale(1.76)"/><use href="#prPine" transform="translate(400 54) scale(2.33)"/></g></svg>` +
-      '<button class="premium-close" type="button" aria-label="Закрыть" data-act="close">×</button>' +
       '<div class="pr-body"><h3 id="pr-title">Мне спокойно</h3>' +
       '<div class="pr-level">✦ &nbsp;Премиум' + (active ? ' активен' : '') + '&nbsp; ✦</div>' +
       '<ul>' +
@@ -565,8 +561,7 @@
       benefit('<path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-8v6"/>','Озвучка каждой фразы','Выбирайте женский или мужской голос. Для ночи есть отдельные записи.') +
       benefit('<path d="m2 19 8-14 5 9 3-5 5 10H2Zm5-9 3 2 3-2"/>','Ещё 4 челленджа','7 вечеров без телефона, 21 день благодарности, 14 дней дыхания и 7 дней доброты.') +
       '</ul><p class="premium-free">Бесплатно доступны ежедневные фразы, дыхательная практика, журнал, письма и два челленджа.</p>' +
-      '<div class="pr-checkout" aria-live="polite">' + purchaseControls(active) + '</div></div></section>');
-    panel.scrollTop = 0;
+      '<div class="pr-checkout" aria-live="polite">' + purchaseControls(active) + '</div></div></section>', true);
   }
   function purchaseControls(active) {
     if (demo) {
@@ -579,10 +574,19 @@
     var note = info.message ? '<small class="pr-message">'+esc(info.message)+'</small>' : '';
     var support = '<small>В чате с ботом /terms покажет условия, /paysupport поможет с оплатой.</small>';
     if (active) {
+      if (info.permanent) return '<p class="pr-until">Премиум владельца</p><small>Бесплатно и без ограничения срока</small>' +
+        '<button class="sk-ok" type="button" data-act="close">Понятно</button>';
       var end = new Date(info.expiresAt);
       var until = human(ymd(end), true) + ' в ' + end.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
       return '<p class="pr-until">Доступ до ' + until + '</p><small>Без автопродления</small>' +
         '<button class="sk-ok" type="button" data-act="close">Понятно</button>' + support;
+    }
+    if (info.status === 'claiming') return note;
+    if (info.status === 'ready' && info.ownerAvailable) {
+      return '<p class="pr-until">Доступ владельца</p><small>Бесплатно и без ограничения срока</small>' +
+        '<label class="pr-code">Одноразовый код с компьютера' +
+        '<input type="text" id="ownerCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX"></label>' +
+        note + '<button class="sk-ok pr-buy" type="button" data-act="activateOwner" disabled>Активировать премиум</button>';
     }
     if (info.status === 'loading' || info.status === 'paying') {
       return note || '<small class="pr-message">' + (info.status === 'loading' ? 'Проверяем доступ…' : 'Ждём ответа Telegram…') + '</small>';
@@ -619,7 +623,7 @@
     var visible = sheet.classList.contains('open') && panel.querySelector('.pr-view');
     var inPath = screen.classList.contains('open');
     if (changed && tab === 'ch' && inPath) render();
-    if (changed && active && e.detail && e.detail.purchased && purchaseOrigin &&
+    if (changed && active && e.detail && (e.detail.purchased || e.detail.ownerActivated) && purchaseOrigin &&
         (visible || (!inPath && !sheet.classList.contains('open')))) {
       if (visible) sheetClose();
       if (inPath) close();
@@ -637,6 +641,11 @@
     var footer = panel.querySelector('.pr-checkout');
     var next = purchaseControls(active);
     if (!footer || footer.dataset.last === next) return;
+    var entry = $('ownerCode');
+    if (entry && next.indexOf('id="ownerCode"') >= 0 && !footer.dataset.last) {
+      footer.dataset.last = next;
+      return;
+    }
     var old = $('premiumConsent'), terms = footer.querySelector('details');
     var checked = old && old.checked, opened = terms && terms.open;
     footer.innerHTML = next;
@@ -647,6 +656,11 @@
       if (checked) { consent.checked = true; footer.querySelector('[data-act=buy]').disabled = false; }
     }
   }
+  panel.addEventListener('input', function (e) {
+    if (e.target.id !== 'ownerCode') return;
+    var button = panel.querySelector('[data-act=activateOwner]');
+    if (button) button.disabled = !/^[A-Z2-9]{16}$/.test(e.target.value.toUpperCase().replace(/[\s-]/g,''));
+  });
   panel.addEventListener('change', function (e) {
     if (e.target.id !== 'premiumConsent') return;
     var button = panel.querySelector('[data-act=buy]');
@@ -661,16 +675,111 @@
     if (e.key === 'Escape' && sheet.classList.contains('open')) sheetClose();
   });
 
-  function sheetOpen(html) {
+  // The dialog stays independent of both the document and the My Path scroller.
+  var premiumPage, sheetTimer, drag;
+  function lockPremium() {
+    if (premiumPage) return;
+    var home = document.querySelector('.wrap');
+    premiumPage = {x:window.scrollX, y:window.scrollY, home:home,
+      opener:document.activeElement, inPath:screen.classList.contains('open')};
+    document.documentElement.classList.add('pr-open');
+    home.inert = true;
+    screen.inert = true;
+    sheet.setAttribute('aria-labelledby','pr-title');
+  }
+  function unlockPremium() {
+    if (!premiumPage) return;
+    var page = premiumPage;
+    premiumPage = null;
+    page.home.inert = false;
+    screen.inert = false;
+    sheet.removeAttribute('aria-labelledby');
+    document.documentElement.classList.remove('pr-open');
+    var target = page.opener;
+    if (!target || target === document.body || !target.isConnected || !target.getClientRects().length) {
+      target = page.inPath ? $('pathClose') : $('premiumOpen');
+    }
+    target.focus({preventScroll:true});
+    if (window.scrollY !== page.y || window.scrollX !== page.x) window.scrollTo(page.x, page.y);
+  }
+  function sheetOpen(html, isPremium) {
+    clearTimeout(sheetTimer);
     if (!screen.classList.contains('open') && tg && tg.BackButton) {try {tg.BackButton.offClick(sheetClose); tg.BackButton.onClick(sheetClose); tg.BackButton.show();} catch (_) {}}
-    panel.innerHTML = '<div class="sk-grip"></div>' + html;
-    sheet.hidden = false; void sheet.offsetWidth; sheet.classList.add('open');
+    if (drag) resetDrag();
+    if (isPremium) lockPremium(); else unlockPremium();
+    sheet.classList.remove('exit-up');
+    sheet.classList.toggle('premium-mode', !!isPremium);
+    var top = isPremium ? '<div class="pr-tools">' +
+      '<button type="button" class="sk-grip pr-grip" aria-label="Закрыть премиум" data-act="close"></button>' +
+      '<button class="premium-close" type="button" aria-label="Закрыть" data-act="close">×</button></div>' :
+      '<div class="sk-grip"></div>';
+    panel.innerHTML = top + html;
+    panel.classList.remove('pr-scrolled');
+    sheet.hidden = false;
+    panel.scrollTop = 0;
+    void sheet.offsetWidth;
+    sheet.classList.add('open');
+    if (isPremium) panel.querySelector('.premium-close').focus({preventScroll:true});
   }
-  function sheetClose() {
+  function sheetClose(upward) {
+    if (!sheet.classList.contains('open')) return;
     if (!screen.classList.contains('open') && tg && tg.BackButton) {try {tg.BackButton.offClick(sheetClose);tg.BackButton.hide();} catch (_) {}}
+    sheet.classList.toggle('exit-up', upward === true && !!premiumPage);
     sheet.classList.remove('open');
-    setTimeout(function () { if (!sheet.classList.contains('open')) sheet.hidden = true; }, 300);
+    var entry = $('ownerCode');
+    if (entry) {entry.blur();entry.value = '';}
+    if (drag) resetDrag();
+    unlockPremium();
+    sheetTimer=setTimeout(function () {
+      if (!sheet.classList.contains('open')) {
+        sheet.hidden = true;
+        sheet.classList.remove('exit-up');
+      }
+    }, 310);
   }
+  panel.addEventListener('scroll', function () {
+    if (premiumPage) panel.classList.toggle('pr-scrolled', panel.scrollTop > 3);
+  }, {passive:true});
+  // Start a drag only on the handle. The artwork, list and terms retain native scrolling.
+  function resetDrag() {
+    drag = null;
+    panel.classList.remove('pr-dragging');
+    panel.style.removeProperty('--pr-drag');
+  }
+  panel.addEventListener('pointerdown', function(e) {
+    var grip = e.target.closest('.pr-grip');
+    if (!grip || !premiumPage || !e.isPrimary || e.button !== 0 || drag) return;
+    drag = {id:e.pointerId, grip:grip, x:e.clientX, y:e.clientY, t:e.timeStamp, moved:false};
+    grip.setPointerCapture(e.pointerId);
+  });
+  panel.addEventListener('pointermove', function(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    var dy = e.clientY - drag.y;
+    if (Math.abs(dy) < 5 && Math.abs(e.clientX - drag.x) < 5 && !drag.moved) return;
+    drag.moved = true;
+    panel.classList.add('pr-dragging');
+    panel.style.setProperty('--pr-drag', Math.max(-36, Math.min(115,dy * .65)) + 'px');
+  });
+  panel.addEventListener('pointerup', function(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    var dy = e.clientY - drag.y, distance = Math.abs(dy);
+    if (drag.moved || distance >= 5) {
+      // A short drag that snaps back must not turn into a tap on the close button.
+      drag.grip.addEventListener('click', suppressDragClick, {once:true, capture:true});
+      var grip = drag.grip;
+      setTimeout(function(){grip.removeEventListener('click',suppressDragClick,true);},350);
+    }
+    if (distance > Math.abs(e.clientX - drag.x) &&
+        (distance >= 32 || (distance >= 17 && e.timeStamp - drag.t < 220))) {
+      sheetClose(dy < 0);
+    } else resetDrag();
+  });
+  function suppressDragClick(e) {
+    if (e.detail !== 0) {e.preventDefault(); e.stopPropagation();}
+  }
+  function cancelDrag(e) { if (drag && drag.id === e.pointerId) resetDrag(); }
+  panel.addEventListener('pointercancel',cancelDrag);
+  panel.addEventListener('lostpointercapture',cancelDrag);
   var toastEl;
   function toast(msg, duration) {
     if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'mp-toast'; toastEl.setAttribute('role','status'); screen.appendChild(toastEl); }
@@ -715,6 +824,14 @@
       rememberDraft(); env(id); render();
     }
     else if (a === 'checkPremium' && billing) billing.refresh(true);
+    else if (a === 'activateOwner') {
+      var input = $('ownerCode');
+      if (!billing || !input || el.disabled || premium() || !sheet.classList.contains('open')) return;
+      purchaseOrigin = el.getBoundingClientRect();
+      purchaseKeyboard = e.detail === 0;
+      input.blur();
+      billing.claimOwner(input.value);
+    }
     else if (a === 'buy') {
       if (premium() || !sheet.classList.contains('open')) return;
       var origin = el.getBoundingClientRect();

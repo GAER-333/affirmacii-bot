@@ -13,7 +13,7 @@
   let info = {status:'loading', enabled:false, recurring:false, price:99, expiresAt:null, message:''};
   let revision=0, deadline=0, monotonicEnd=0, expiry, retry, watchdog, lastActive=false, checking=false, refreshQueued=false;
   const storageKey='mne:'+owner+':pending-premium';
-  let awaiting=0;
+  let awaiting=0, permanent=false, confirmingOwner=false;
   try {
     const saved=Number(sessionStorage.getItem(storageKey));
     if (saved>Date.now() && saved<=Date.now()+600000) awaiting=saved;
@@ -25,8 +25,8 @@
       else sessionStorage.removeItem(storageKey);
     } catch {}
   }
-  const active = () => sameUser() && deadline>Date.now() && monotonicEnd>performance.now();
-  function publish(changes, purchased=false) {
+  const active = () => sameUser() && (permanent || (deadline>Date.now() && monotonicEnd>performance.now()));
+  function publish(changes, purchased=false, ownerActivated=false) {
     info={...info,...changes};
     const current=active();
     const lost=lastActive && !current;
@@ -36,7 +36,7 @@
       AFFIRMATION_PACKS.forEach((p,i)=>{p.phrases=previews[i].slice()});
       window.dispatchEvent(new Event('mne-premium-off'));
     }
-    window.dispatchEvent(new CustomEvent('mne-premium-change',{detail:{purchased:!!purchased && current}}));
+    window.dispatchEvent(new CustomEvent('mne-premium-change',{detail:{purchased:!!purchased && current,ownerActivated:ownerActivated && current}}));
   }
   async function post(suffix,body={}) {
     if (!sameUser()) throw Error('session');
@@ -73,15 +73,18 @@
   function setAccess(data) {
     if (typeof data.active!=='boolean'||data.price!==99||data.recurring!==false||
         !Number.isSafeInteger(data.serverTime)) throw Error('offer');
+    const lifetime=data.permanent===true;
+    if (lifetime && (!data.active || data.expiresAt!==null)) throw Error('owner');
     if (data.active) {
       const left=data.expiresAt-data.serverTime;
-      if (!Number.isSafeInteger(data.expiresAt)||left<=0||left>30*86400000 ||
+      if ((!lifetime && (!Number.isSafeInteger(data.expiresAt)||left<=0||left>30*86400000)) ||
          !AFFIRMATION_PACKS.every(p=>Array.isArray(data.catalog?.[p.id])&&data.catalog[p.id].length===12&&
           data.catalog[p.id].every(x=>typeof x==='string'&&x.trim()))) throw Error('catalog');
       AFFIRMATION_PACKS.forEach(p=>{p.phrases=data.catalog[p.id].slice()});
-      deadline=Date.now()+left;
-      monotonicEnd=performance.now()+left;
+      deadline=lifetime ? 0 : Date.now()+left;
+      monotonicEnd=lifetime ? 0 : performance.now()+left;
     } else deadline=monotonicEnd=0;
+    permanent=lifetime;
     armExpiry();
   }
   function later(attempt) {
@@ -96,12 +99,13 @@
   async function refresh(attempt=0, manual=false) {
     if (!sameUser()) {
       revision++;
+      permanent=confirmingOwner=false;
       deadline=monotonicEnd=0;
       clearTimeout(expiry);clearTimeout(retry);
       publish({status:'unavailable',enabled:false,expiresAt:null,message:'Откройте приложение из чата с ботом в Telegram.'});
       return;
     }
-    if (info.status==='paying') return;
+    if (info.status==='paying'||info.status==='claiming') return;
     if (checking) {refreshQueued=true;return;}
     checking=true;
     const token=++revision;
@@ -113,16 +117,19 @@
       const reply=await post('');
       if (revision!==token) return;
       setAccess(reply);
-      const purchased=!!awaiting && reply.active;
+      const purchased=!!awaiting && reply.active && !permanent;
+      const ownerActivated=confirmingOwner && permanent;
+      confirmingOwner=false;
       if (reply.active) waitForPayment(false);
       const allowed=reply.enabled===true && typeof app.openInvoice==='function';
       publish({status:awaiting?'pending':'ready',enabled:allowed,expiresAt:reply.expiresAt,
-        message:awaiting?'Ждём подтверждения от Telegram. Повторно платить не нужно.':
-          !reply.enabled?(manual && !reply.active?'Активного премиума нет. Продажи пока закрыты.':'Продажи пока закрыты.'):!allowed?'Обновите Telegram для оплаты звёздами.':''},purchased);
+        ownerAvailable:reply.ownerAvailable===true,
+        message:reply.active||reply.ownerAvailable?'':awaiting?'Ждём подтверждения от Telegram. Повторно платить не нужно.':
+          !reply.enabled?(manual && !reply.active?'Активного премиума нет. Продажи пока закрыты.':'Продажи пока закрыты.'):!allowed?'Обновите Telegram для оплаты звёздами.':''},purchased,ownerActivated);
     } catch(e) {
       if (revision!==token) return;
       const sessionError=e.message==='session'||/^http (401|403)$/.test(e.message);
-      if (sessionError) deadline=monotonicEnd=0;
+      if (sessionError) {permanent=confirmingOwner=false;deadline=monotonicEnd=0;}
       publish({status:awaiting?'pending':'error',enabled:false,message:sessionError?
         'Откройте приложение заново из Telegram.':awaiting?'Проверим оплату, когда появится связь. Повторно платить не нужно.':
         'Не удалось проверить доступ. Попробуйте ещё раз.'});
@@ -130,6 +137,32 @@
       checking=false;
       if (refreshQueued) {refreshQueued=false;refresh();}
       else if (revision===token) later(attempt);
+    }
+  }
+  async function claimOwner(value) {
+    if (!sameUser()||active()||!info.ownerAvailable||info.status!=='ready'||awaiting) return;
+    const code=value.toUpperCase().replace(/[\s-]/g,'');
+    if (!/^[A-Z2-9]{16}$/.test(code)) return;
+    const token=++revision;
+    clearTimeout(retry);
+    publish({status:'claiming',message:'Активируем премиум…'});
+    try {
+      const reply=await post('/owner',{code});
+      if (token!==revision) return;
+      if (reply.permanent!==true) throw Error('owner');
+      setAccess(reply);
+      publish({status:'ready',ownerAvailable:false,expiresAt:null,message:''},false,true);
+      later(0);
+    } catch (e) {
+      if (token!==revision) return;
+      if (e.message==='http 403') {
+        publish({status:'ready',message:'Проверьте код. Если уже активировали премиум, откройте приложение заново.'});
+      } else {
+        // Ответ мог потеряться после успешной записи. Сначала запрашиваем статус.
+        confirmingOwner=true;
+        publish({status:'error',message:'Не удалось подтвердить активацию. Проверяем доступ…'});
+        await refresh();
+      }
     }
   }
   async function buy(accepted) {
@@ -187,7 +220,7 @@
     if (!active()||typeof files?.[src]!=='string') throw Error('recording');
     return Uint8Array.from(atob(files[src]),ch=>ch.charCodeAt(0)).buffer;
   }
-  window.MnePremium={active,state:()=>({...info,active:active()}),buy,refresh:(manual=false)=>refresh(0,manual===true),recording};
+  window.MnePremium={active,state:()=>({...info,active:active(),permanent:permanent && active()}),buy,claimOwner,refresh:(manual=false)=>refresh(0,manual===true),recording};
   function resume() {if(!document.hidden) refresh()}
   document.addEventListener('visibilitychange',resume);
   window.addEventListener('online',resume);

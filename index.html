@@ -9,10 +9,23 @@
 <title>Мне спокойно · Аффирмации</title>
 <!-- SDK Telegram Mini Apps: даёт доступ к window.Telegram.WebApp (тема, облачное хранилище, вибро и т.д.) -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+// Первый кадр. Подсказка меняет только вид плашки, пока сервер проверяет доступ.
+(function () {
+  const app = window.Telegram?.WebApp;
+  const id = app?.initDataUnsafe?.user?.id;
+  if (location.protocol !== 'https:' || !app?.initData || !Number.isSafeInteger(id) || id < 1) return;
+  let saved;
+  try { saved = localStorage.getItem('mne:' + id + ':premium-badge'); } catch {}
+  const until = Number(saved);
+  const gold = saved === 'owner' || (Number.isSafeInteger(until) && until > Date.now() && until <= Date.now() + 30*86400000);
+  if (saved !== 'free') document.documentElement.dataset.premiumBoot = gold ? 'gold' : 'waiting';
+})();
+</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Caveat:wght@500;700&display=swap">
 <!-- Tone.js — проигрывает фоновую музыку (и генерирует запасную, если файла с музыкой нет) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-<link rel="stylesheet" href="style.css?v=a7bbea6bfb">
+<link rel="stylesheet" href="style.css?v=13ff0404ce">
 </head>
 <body>
 <!-- Солнечная система (рисуется в solar.js) — фон всей верхней части экрана -->
@@ -270,7 +283,7 @@
 
 <script src="audio/pack-voices.js?v=ff51eea3f0"></script>
 <script src="packs.js?v=8877e5c12a"></script>
-<script src="premium.js?v=2aabadca64"></script>
+<script src="premium.js?v=02968a1735"></script>
 <script src="data.js?v=308cd86dac"></script>
 <script src="audio/levels.js?v=3dd6cf6397"></script>
 <script src="solar.js?v=b3addb0ad1"></script>
@@ -293,6 +306,6 @@
 <script src="breath/timeline.js?v=3f968c9702"></script>
 <script src="breath.js?v=63114e36d7"></script>
 <script src="profile.js?v=3f9aba3abd"></script>
-<script src="path.js?v=dd2ca6998b"></script>
+<script src="path.js?v=8f2f055309"></script>
 </body>
 </html>
